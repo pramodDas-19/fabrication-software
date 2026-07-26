@@ -1,0 +1,23 @@
+<?php
+include '../src/config/db.php';
+header('Content-Type: application/json');
+
+// Sanitize inputs
+$name = $conn->real_escape_string($_POST['name'] ?? '');
+$phone = $conn->real_escape_string($_POST['phone'] ?? '');
+$company = $conn->real_escape_string($_POST['company'] ?? '');
+$address = $conn->real_escape_string($_POST['address'] ?? '');
+$info = $conn->real_escape_string($_POST['additional_info'] ?? '');
+
+// Insert query
+$sql = "INSERT INTO customers (name, phone, company, address, additional_info)
+        VALUES ('$name', '$phone', '$company', '$address', '$info')";
+
+if ($conn->query($sql)) {
+    $id = $conn->insert_id();
+    echo json_encode(['id' => $id, 'name' => $name]);
+} else {
+    http_response_code(500);
+    echo json_encode(['error' => 'Insert failed: ' . $conn->error()]);
+}
+?>
