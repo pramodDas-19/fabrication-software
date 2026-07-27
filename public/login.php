@@ -9,17 +9,25 @@ if( isset($_POST['login'])  ) {
 
     $sql = "SELECT * FROM users WHERE email = ? AND password = ?";
     $stmt = $conn->prepare($sql);
-    $stmt->bind_param("ss", $email, $hashed);
-    $stmt->execute();
-    $result = $stmt->get_result();
 
-    if ($result->num_rows === 1) {
-        $user = $result->fetch_assoc();
-        $_SESSION['user'] = $user;
-        header("Location: index.php");
-        exit;
+    if ($stmt === false) {
+        $error = "Database error: " . $conn->error();
     } else {
-        $error = "Invalid email or password.";
+        $stmt->bind_param("ss", $email, $hashed);
+        if ($stmt->execute()) {
+            $result = $stmt->get_result();
+
+            if ($result->num_rows === 1) {
+                $user = $result->fetch_assoc();
+                $_SESSION['user'] = $user;
+                header("Location: index.php");
+                exit;
+            } else {
+                $error = "Invalid email or password.";
+            }
+        } else {
+            $error = "Database error: " . $conn->error();
+        }
     }
 }
 ?>
