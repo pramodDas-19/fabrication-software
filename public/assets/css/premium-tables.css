@@ -1,0 +1,213 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600&display=swap');
+
+/* ============================================================
+   PREMIUM TABLE PAGES — shared stylesheet
+   Used by: categorylist.php (All Stock), inventory.php (All
+   Invoices), and any future listing page that reuses the same
+   .page-header / .card / .table-top / table.datanew markup.
+
+   This file only overrides the theme's EXISTING selectors —
+   no class names, ids, or markup structure are assumed to
+   change. Keeps every page's own JS (filter toggle, search,
+   tooltips, DataTable) untouched.
+   ============================================================ */
+
+:root{
+  --pt-navy-950:#0E1A30;
+  --pt-navy-850:#16305C;
+  --pt-blue:#1E5AA8;
+  --pt-orange:#F97316;
+  --pt-orange-soft:#FFF1E6;
+  --pt-surface:#F4F5F9;
+  --pt-border:#E6E8F0;
+  --pt-text-900:#101828;
+  --pt-text-600:#5B6479;
+  --pt-text-400:#96A0B5;
+  --pt-radius:14px;
+  --pt-gradient:linear-gradient(135deg, var(--pt-blue) 0%, var(--pt-orange) 100%);
+  --pt-shadow:0 1px 2px rgba(16,24,40,0.04), 0 8px 24px -12px rgba(16,24,40,0.10);
+}
+
+.content{
+  font-family:'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background:var(--pt-surface);
+}
+
+/* --- Page header --- */
+.page-header{
+  margin-bottom:20px;
+  display:flex;
+  align-items:flex-end;
+  flex-wrap:wrap;
+  gap:12px;
+}
+.page-header .page-title h4{
+  font-family:'Plus Jakarta Sans', sans-serif;
+  font-weight:700;
+  font-size:24px;
+  color:var(--pt-navy-950);
+  margin:0;
+}
+.page-header .page-title h6{
+  font-size:13.5px;
+  color:var(--pt-text-600);
+  font-weight:400;
+  margin:2px 0 0;
+}
+
+.page-btn .btn-added{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  background:var(--pt-gradient) !important;
+  color:#fff !important;
+  font-weight:600;
+  font-size:13.5px;
+  padding:11px 20px;
+  border-radius:10px;
+  border:none;
+  box-shadow:0 8px 18px -8px rgba(249,115,22,0.5);
+  transition:transform .15s ease, box-shadow .15s ease;
+}
+.page-btn .btn-added:hover{
+  transform:translateY(-1px);
+  box-shadow:0 10px 22px -8px rgba(249,115,22,0.6);
+}
+.page-btn .btn-added img{
+  filter:brightness(0) invert(1);
+  width:14px;
+}
+
+/* --- Card --- */
+.card{
+  border:1px solid var(--pt-border);
+  border-radius:var(--pt-radius);
+  box-shadow:var(--pt-shadow);
+}
+.card .card-body{ padding:22px; }
+
+/* --- Toolbar (search / filter / export) --- */
+.table-top{ margin-bottom:18px; }
+
+.search-set .btn-filter{
+  width:40px; height:40px; border-radius:10px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:var(--pt-orange-soft) !important;
+}
+.search-set .btn-filter img{ filter:none; }
+
+/* Search icon button — kept transparent so it can't sit on top of
+   and obscure the input text (that was a real bug last time). */
+.search-set .btn-searchset{
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.search-set .btn-searchset img{
+  filter:brightness(0) saturate(100%) opacity(0.55);
+}
+
+.wordset ul li a{
+  width:36px; height:36px; border-radius:9px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:var(--pt-surface); border:1px solid var(--pt-border);
+  transition:.15s;
+}
+.wordset ul li a:hover{
+  background:#fff;
+  border-color:var(--pt-orange);
+  box-shadow:0 2px 8px rgba(249,115,22,0.18);
+}
+
+/* --- Inline date/search filter card (used on pages like
+   inventory.php's #filter_inputs panel) --- */
+#filter_inputs.card{
+  box-shadow:none;
+  border:1px dashed var(--pt-border);
+  background:var(--pt-surface);
+  margin-bottom:18px;
+}
+#filter_inputs .form-control{
+  border:1px solid var(--pt-border);
+  border-radius:9px;
+  font-size:13px;
+  padding:9px 12px;
+  background:#fff;
+}
+#filter_inputs .form-control:focus{
+  border-color:var(--pt-orange);
+  box-shadow:0 0 0 3px rgba(249,115,22,0.12);
+  outline:none;
+}
+#filter_inputs .btn-filters{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:40px; height:40px; border-radius:9px;
+  background:var(--pt-gradient) !important;
+}
+#filter_inputs .btn-filters img{
+  filter:brightness(0) invert(1);
+  width:14px;
+}
+
+/* --- Table --- */
+.table-responsive{
+  border-radius:10px;
+  overflow:hidden;
+  border:1px solid var(--pt-border);
+}
+
+table.datanew thead th{
+  font-family:'Inter', sans-serif;
+  font-weight:600;
+  font-size:11.5px;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+  color:var(--pt-text-600);
+  background:var(--pt-surface);
+  border-bottom:1px solid var(--pt-border);
+  padding:13px 16px;
+  white-space:nowrap;
+}
+table.datanew tbody td{
+  padding:14px 16px;
+  color:var(--pt-text-900);
+  font-size:13.5px;
+  vertical-align:middle;
+  border-bottom:1px solid var(--pt-border);
+}
+table.datanew tbody tr{ transition:background .15s ease; }
+table.datanew tbody tr:hover{ background:#FAFBFD; }
+table.datanew tbody tr:last-child td{ border-bottom:none; }
+
+table.datanew tbody td img[alt="product"]{
+  width:52px; height:52px; object-fit:cover;
+  border-radius:10px; border:1px solid var(--pt-border);
+}
+
+/* checkboxes */
+.checkboxs .checkmarks{ border-radius:5px; }
+.checkboxs input:checked ~ .checkmarks{
+  background:var(--pt-orange) !important;
+  border-color:var(--pt-orange) !important;
+}
+
+/* Action-column icon links — generic fallback for pages that
+   don't set a title attribute (e.g. inventory.php's edit/delete/
+   print icons), sized as circular hover targets. */
+table.datanew tbody td:last-child a{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:32px; height:32px; border-radius:8px;
+  transition:.15s;
+}
+table.datanew tbody td:last-child a:hover{
+  background:var(--pt-orange-soft);
+}
+
+/* Where a title attribute IS present (categorylist.php), give
+   Edit/Delete their own distinct hover colors — more specific
+   than the generic rule above, so it wins. */
+table.datanew td a[title="Edit"]:hover{ background:#EAF0FB; }
+table.datanew td a[title="Delete"]:hover{ background:#FBEAE8; }
+table.datanew td a[title="Print"]:hover{ background:var(--pt-orange-soft); }
+
+/* empty state, if a page adds one */
+.pt-empty{ padding:60px 20px; text-align:center; color:var(--pt-text-400); font-size:13.5px; }

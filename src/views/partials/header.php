@@ -24,16 +24,130 @@ if (!isset($assets_path)) {
     }
 }
 ?>
+<style>
+  /* ============================================================
+     PREMIUM HEADER — minimal-risk version.
+     - White background kept (no bg color change).
+     - No display/width/height/position touched on .logo,
+       .logo-small, or .header-left — that's what breaks the
+       mini-sidebar collapse swap.
+     - Bell icon and avatar link are BOTH technically
+       ".nav-item.dropdown > .nav-link.dropdown-toggle", so bell
+       rules are scoped with :not(.main-drop) on the parent <li>
+       to stop them leaking onto the avatar (that was the cause
+       of the misalignment).
+     ============================================================ */
+  :root{
+    --hd-navy-950:#0E1A30;
+    --hd-navy-850:#16305C;
+    --hd-blue:#1E5AA8;
+    --hd-orange:#F97316;
+    --hd-orange-soft:#FFF1E6;
+    --hd-border:#E6E8F0;
+    --hd-text-600:#5B6479;
+    --hd-gradient:linear-gradient(135deg, var(--hd-blue) 0%, var(--hd-orange) 100%);
+  }
+
+  .header{
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 4px 16px -8px rgba(16,24,40,0.08);
+  }
+
+  /* Welcome text — color only, no padding/background/pill */
+  .header .user-menu .fw-bold.text-primary{
+    color:var(--hd-navy-850) !important;
+    font-weight:600;
+  }
+
+  /* Search — border/focus glow only */
+  .top-nav-search .searchinputs{
+    border-color:var(--hd-border);
+    transition:.2s;
+  }
+  .top-nav-search .searchinputs:focus-within{
+    border-color:var(--hd-orange);
+    box-shadow:0 0 0 3px rgba(249,115,22,0.12);
+  }
+  .top-nav-search #searchdiv{
+    background:var(--hd-gradient) !important;
+  }
+  .top-nav-search #searchdiv img{
+    filter:brightness(0) invert(1);
+  }
+
+  /* Notification bell ONLY — :not(.main-drop) keeps this off the avatar link */
+  .header li.nav-item.dropdown:not(.main-drop) > .nav-link.dropdown-toggle{
+    transition:.2s;
+    border-radius:8px;
+  }
+  .header li.nav-item.dropdown:not(.main-drop) > .nav-link.dropdown-toggle:hover{
+    background:var(--hd-orange-soft);
+  }
+
+  /* Avatar — scoped to .userset only, never touches the bell */
+  .header .userset .user-img img{
+    border-radius:50%;
+    object-fit:cover;
+    outline:2px solid var(--hd-orange-soft);
+    outline-offset:1px;
+    transition:.2s;
+  }
+  .header .userset:hover .user-img img{
+    outline-color:var(--hd-orange);
+  }
+  .header .user-img .status.online{
+    background:#1C8A6E;
+    box-shadow:0 0 0 2px #fff;
+  }
+
+  /* Profile dropdown card */
+  .header .menu-drop-user{
+    border:1px solid var(--hd-border);
+    border-radius:14px;
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 12px 32px -12px rgba(16,24,40,0.2);
+    padding:14px;
+    min-width:220px;
+  }
+  .header .menu-drop-user .profileset .user-img img{
+    border-radius:50%;
+    object-fit:cover;
+    outline:2px solid var(--hd-orange-soft);
+    outline-offset:1px;
+  }
+  .header .menu-drop-user .profilesets h5{
+    font-family:'Plus Jakarta Sans',sans-serif;
+    font-weight:700;
+    font-size:13.5px;
+    color:var(--hd-navy-950);
+    margin:0;
+  }
+  .header .menu-drop-user hr{
+    border-color:var(--hd-border);
+    opacity:1;
+  }
+  .header .menu-drop-user .dropdown-item{
+    border-radius:8px;
+    font-size:13px;
+    font-weight:500;
+    color:var(--hd-text-600);
+    transition:.15s;
+  }
+  .header .menu-drop-user .dropdown-item:hover{
+    background:var(--hd-orange-soft);
+    color:var(--hd-orange);
+  }
+  .header .menu-drop-user .dropdown-item.logout{
+    color:#C0524A;
+  }
+  .header .menu-drop-user .dropdown-item.logout:hover{
+    background:#FBEAE8;
+    color:#C0524A;
+  }
+</style>
 <div class="header">
 
 <div class="header-left active">
-<a href="<?= $index_path ?>" class="logo">
-<h3 style="font-size:21px;">Om Sai Fabrication</h3>
-</a>
-<a href="<?= $index_path ?>" class="logo-small">
-<img src="<?= $assets_path ?>img/logo-small.png" alt="">
-</a>
-<a id="toggle_btn" href="javascript:void(0);">
+<a id="toggle_btn" href="javascript:void(0);" style="display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:9px;background:#F4F5F9;border:1px solid #E6E8F0;">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16305C" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
 </a>
 </div>
 
@@ -50,31 +164,6 @@ if (!isset($assets_path)) {
   <span class="fw-bold text-primary">
     Welcome, <?= isset($_SESSION['user']['email']) ? htmlspecialchars($_SESSION['user']['email']) : ''; ?> (<?= ucfirst(htmlspecialchars($role)); ?>)
   </span>
-</li>
-
-<li class="nav-item">
-<div class="top-nav-search">
-<a href="javascript:void(0);" class="responsive-search">
-<i class="fa fa-search"></i>
-</a>
-<form action="#">
-<div class="searchinputs">
-<input type="text" placeholder="Search Here ...">
-<div class="search-addon">
-<span><img src="<?= $assets_path ?>img/icons/closes.svg" alt="img"></span>
-</div>
-</div>
-<a class="btn" id="searchdiv"><img src="<?= $assets_path ?>img/icons/search.svg" alt="img"></a>
-</form>
-</div>
-</li>
-
-
-<li class="nav-item dropdown">
-<a href="javascript:void(0);" class="dropdown-toggle nav-link" data-bs-toggle="dropdown">
-<img src="<?= $assets_path ?>img/icons/notification-bing.svg" alt="img">
-</a>
-
 </li>
 
 <li class="nav-item dropdown has-arrow main-drop">

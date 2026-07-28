@@ -10,11 +10,28 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 }
 
 $role = $_SESSION['user']['role'];
+
+/* Needed early so the stylesheet <link> below can use it — same
+   fallback logic already used in header.php/sidebar.php. Safe to
+   compute here even though header.php also checks for it later. */
+if (!isset($assets_path)) {
+    $docRoot = rtrim(str_replace('\\', '/', $_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+    if (basename($docRoot) === 'public' || (file_exists($docRoot . '/assets/css/style.css'))) {
+        $assets_path = '/assets/';
+    } elseif (file_exists($docRoot . '/public/assets/css/style.css')) {
+        $assets_path = '/public/assets/';
+    } else {
+        $current_dir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $is_public = (basename($current_dir) === 'public');
+        $assets_path = $is_public ? 'assets/' : '../../../public/assets/';
+    }
+}
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php';?>
+<link rel="stylesheet" href="<?= $assets_path ?>css/premium-tables.css">
 <body>
 <div id="global-loader">
 <div class="whirly-loader"> </div>
@@ -34,7 +51,7 @@ $role = $_SESSION['user']['role'];
 <h6>Manage your Invoices</h6>
 </div>
 <div class="page-btn">
-<a href="addinventory.php" class="btn btn-added">
+<a href="purchase_entry.php" class="btn btn-added">
 <img src="<?= $assets_path ?>img/icons/plus.svg" alt="img" class="me-2"> Add Invoice
 </a>
 </div>

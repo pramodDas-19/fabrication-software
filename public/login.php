@@ -1,6 +1,6 @@
 <?php 
 session_start(); 
-include("../src/config/db.php");
+require_once __DIR__ . "/../src/config/db.php";
 
 if( isset($_POST['login'])  ) {
     $email = $_POST['email'] ?? '';

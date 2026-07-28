@@ -55,5 +55,73 @@ if (!isset($assets_path)) {
   animation: autoHideLoader 0.5s ease-out forwards;
   animation-delay: 0.4s;
 }
+
+/* ============================================================
+   PREMIUM LOGO LOADER
+   The old .whirly-loader spinner is fully removed (display:none)
+   rather than reused — the loader is rebuilt from scratch as two
+   CSS pseudo-elements on #global-loader itself, so no page's
+   HTML needs to change:
+     ::before  = your logo, centered, gently pulsing
+     ::after   = a brand-color ring spinning around it (its
+                 center is transparent so the logo shows through)
+   ============================================================ */
+#global-loader{
+  position:fixed;
+  inset:0;
+  z-index:9999;
+  background:radial-gradient(circle at 50% 42%, #FFFFFF 0%, #F4F5F9 100%);
+}
+
+/* Old spinner — removed completely */
+#global-loader .whirly-loader{
+  display:none !important;
+}
+
+/* Logo mark */
+#global-loader::before{
+  content:"";
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:112px;
+  height:112px;
+  transform:translate(-50%,-50%);
+  border-radius:50%;
+  background-color:#FFFFFF;
+  background-image:url('<?= $assets_path ?>img/OM SAI LOGO.jpeg');
+  background-repeat:no-repeat;
+  background-position:center;
+  background-size:68%;
+  box-shadow:0 10px 28px -10px rgba(14,26,48,0.3);
+  animation:pt-logo-pulse 1.3s ease-in-out infinite;
+  z-index:1;
+}
+
+/* Rotating brand-color ring around the logo */
+#global-loader::after{
+  content:"";
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:136px;
+  height:136px;
+  transform:translate(-50%,-50%);
+  border-radius:50%;
+  border:3px solid #EEF0F5;
+  border-top-color:#F97316;
+  border-right-color:#1E5AA8;
+  background:transparent;
+  animation:pt-loader-spin 0.9s linear infinite;
+  z-index:2;
+}
+
+@keyframes pt-logo-pulse{
+  0%, 100% { transform:translate(-50%,-50%) scale(1); }
+  50%      { transform:translate(-50%,-50%) scale(0.94); }
+}
+@keyframes pt-loader-spin{
+  to { transform:translate(-50%,-50%) rotate(360deg); }
+}
 </style>
 </head>
