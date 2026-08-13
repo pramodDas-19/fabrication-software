@@ -86,6 +86,10 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
     flex-direction: column;
     height: 100%;
     box-shadow: 2px 0 12px rgba(0,0,0,0.2);
+    /* Sits above the header (z-index:1001 vs 999) — pulling top to 0
+       lets it fill the space the old header-left toggle box left behind
+       instead of starting 60px down below the header bar. */
+    top: 0;
   }
 
   /* thin brand rule at the very top edge, echoing the login gradient bar */

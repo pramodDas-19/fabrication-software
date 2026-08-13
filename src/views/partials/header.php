@@ -52,10 +52,50 @@ if (!isset($assets_path)) {
     box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 4px 16px -8px rgba(16,24,40,0.08);
   }
 
-  /* Welcome text — color only, no padding/background/pill */
-  .header .user-menu .fw-bold.text-primary{
-    color:var(--hd-navy-850) !important;
+  /* Welcome block — vertically centered to full header height, proper hierarchy */
+  .header .user-menu li.welcome-item{
+    height:60px;
+    display:flex;
+    align-items:center;
+    padding:0 16px;
+    margin-right:4px;
+    border-right:1px solid var(--hd-border);
+  }
+  .header .welcome-text{
+    display:flex;
+    align-items:baseline;
+    gap:6px;
+    min-width:0;
+  }
+  .header .welcome-label{
+    font-size:13px;
+    font-weight:400;
+    color:var(--hd-text-600);
+    white-space:nowrap;
+  }
+  .header .welcome-name{
+    font-size:14px;
     font-weight:600;
+    color:var(--hd-navy-850);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    max-width:200px;
+  }
+  .header .role-badge{
+    font-size:11px;
+    font-weight:700;
+    color:var(--hd-blue);
+    background:var(--hd-orange-soft);
+    padding:2px 8px;
+    border-radius:20px;
+    text-transform:uppercase;
+    letter-spacing:.3px;
+    white-space:nowrap;
+    flex-shrink:0;
+  }
+  @media (max-width:767.98px){
+    .header .user-menu li.welcome-item{display:none}
   }
 
   /* Search — border/focus glow only */
@@ -145,12 +185,6 @@ if (!isset($assets_path)) {
 </style>
 <div class="header">
 
-<div class="header-left active">
-<a id="toggle_btn" href="javascript:void(0);" style="display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:9px;background:#F4F5F9;border:1px solid #E6E8F0;">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16305C" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-</a>
-</div>
-
 <a id="mobile_btn" class="mobile_btn" href="#sidebar">
 <span class="bar-icon">
 <span></span>
@@ -160,9 +194,11 @@ if (!isset($assets_path)) {
 </a>
 
 <ul class="nav user-menu">
-<li class="nav-item d-flex align-items-center">
-  <span class="fw-bold text-primary">
-    Welcome, <?= isset($_SESSION['user']['email']) ? htmlspecialchars($_SESSION['user']['email']) : ''; ?> (<?= ucfirst(htmlspecialchars($role)); ?>)
+<li class="nav-item welcome-item">
+  <span class="welcome-text">
+    <span class="welcome-label">Welcome,</span>
+    <span class="welcome-name"><?= isset($_SESSION['user']['email']) ? htmlspecialchars($_SESSION['user']['email']) : ''; ?></span>
+    <span class="role-badge"><?= ucfirst(htmlspecialchars($role)); ?></span>
   </span>
 </li>
 
