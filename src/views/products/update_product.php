@@ -6,7 +6,7 @@ if (session_status() == PHP_SESSION_NONE) session_start();
 if (isset($_GET['id'])) {
     $product_id = (int)$_GET['id'];
     $query = $conn->query("SELECT * FROM products p JOIN categories c ON p.category_id = c.category_id WHERE product_id = $product_id");
-    if (!$query || $query->num_rows() == 0) {
+    if (!$query || $query->num_rows == 0) {
         die("Invalid product ID.");
     }
     $product = $query->fetch_assoc();
@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update'])) {
 
     // Category ID check or insert
     $cat_check = $conn->query("SELECT category_id FROM categories WHERE category_name = '$category'");
-    if ($cat_check && $cat_check->num_rows() > 0) {
+    if ($cat_check && $cat_check->num_rows > 0) {
         $cat = $cat_check->fetch_assoc();
         $category_id = $cat['category_id'];
     } else {

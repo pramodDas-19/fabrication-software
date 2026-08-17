@@ -89,7 +89,7 @@ if ($role == '') {
                             <?php
                             $roles = [];
                             $result = $conn->query("SELECT DISTINCT role FROM users WHERE role IS NOT NULL AND role != '' ORDER BY role ASC");
-                            if ($result && $result->num_rows() > 0) {
+                            if ($result && $result->num_rows > 0) {
                                 while ($row = $result->fetch_assoc()) {
                                     $roles[] = $row['role'];
                                 }

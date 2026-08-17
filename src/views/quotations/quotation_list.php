@@ -134,7 +134,7 @@ $role = $_SESSION['user']['role'];
 
         if (!$res) {
             echo "<tr><td colspan='14'>Error loading quotations: " . htmlspecialchars($conn->error()) . "</td></tr>";
-        } elseif ($res->num_rows() == 0) {
+        } elseif ($res->num_rows == 0) {
             echo "<tr><td colspan='14' class='text-center'>No quotations found.</td></tr>";
         } else {
             while ($row = $res->fetch_assoc()) {

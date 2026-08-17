@@ -70,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit'])) {
         if ($location_code !== '') {
             // Update or insert into product_locations
             $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $product_id AND location_code = '$location_code'");
-            if ($chkLoc && $chkLoc->num_rows() > 0) {
+            if ($chkLoc && $chkLoc->num_rows > 0) {
                 $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = DATETIME('now') WHERE product_id = $product_id AND location_code = '$location_code'");
             } else {
                 $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($product_id, '$location_code', $quantity)");

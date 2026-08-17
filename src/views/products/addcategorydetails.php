@@ -30,7 +30,7 @@ if (isset($_POST['add'])) {
     if (move_uploaded_file($_FILES["product_image"]["tmp_name"], $target_file)) {
         // Insert category if not exists
         $cat_check = $conn->query("SELECT category_id FROM categories WHERE category_name = '$category'");
-        if ($cat_check && $cat_check->num_rows() > 0) {
+        if ($cat_check && $cat_check->num_rows > 0) {
             $cat = $cat_check->fetch_assoc();
             $category_id = $cat['category_id'];
         } else {

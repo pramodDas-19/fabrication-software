@@ -12,6 +12,10 @@ class SQLiteResult implements IteratorAggregate, ArrayAccess, Countable {
         $this->num_rows = count($this->rows);
     }
 
+    public function num_rows(): int {
+        return $this->num_rows;
+    }
+
     public function fetch_assoc(): ?array {
         if ($this->pointer < $this->num_rows) {
             return $this->rows[$this->pointer++];

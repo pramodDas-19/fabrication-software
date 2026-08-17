@@ -13,7 +13,7 @@ FROM quotations
 WHERE quotation_id='$quotation_id'
 ");
 
-if (!$sql || $sql->num_rows() == 0){
+if (!$sql || $sql->num_rows == 0){
     die("Quotation not found.");
 }
 
