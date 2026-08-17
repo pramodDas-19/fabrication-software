@@ -30,14 +30,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit'])) {
     $prices           = $_POST['price'];
     $additional_infos = $_POST['additional_info'];
 
+    $locations        = $_POST['location_code'] ?? [];
+
     for ($i = 0; $i < count($product_ids); $i++) {
         $product_id = (int)$product_ids[$i];
-        $mode = $conn->real_escape_string($modes[$i]);
+        $mode = $conn->real_escape_string($modes[$i] ?? '');
         $quantity = (int)$quantities[$i];
-        $size = $conn->real_escape_string($sizes[$i]);
-        $weight = (float)$weights[$i];
-        $price = (float)$prices[$i];
-        $additional_info = $conn->real_escape_string($additional_infos[$i]);
+        $size = $conn->real_escape_string($sizes[$i] ?? '');
+        $weight = (float)($weights[$i] ?? 0);
+        $price = (float)($prices[$i] ?? 0);
+        $additional_info = $conn->real_escape_string($additional_infos[$i] ?? '');
+        $location_code   = isset($locations[$i]) ? strtoupper(trim($conn->real_escape_string($locations[$i]))) : '';
         
         if ($product_id <= 0 || $quantity <= 0) {
             continue;
@@ -51,16 +54,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit'])) {
         }
 
         // Step 3b: Insert into stock_logs
+        $remarks = "Purchase Invoice #$invoice_no" . ($additional_info ? " - $additional_info" : "");
         $sql_log = "INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
-                    VALUES ($product_id, 'IN', $quantity, '$additional_info')";
+                    VALUES ($product_id, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')";
         $conn->query($sql_log);
 
-        // Step 3c: Update product stock
-        $sql_update = "UPDATE products SET quantity = quantity + $quantity WHERE product_id = $product_id";
+        // Step 3c: Unified Pricing Rule & Product Stock Update (BRD Section 7)
+        // Whenever a new shipment arrives, the selling rate updates across ALL existing stock for that product
+        $rate_update = ($price > 0) ? ", rate = $price" : "";
+        $loc_update  = ($location_code !== '') ? ", location_code = '$location_code'" : "";
+        $sql_update  = "UPDATE products SET quantity = quantity + $quantity $rate_update $loc_update WHERE product_id = $product_id";
         $conn->query($sql_update);
+
+        // Step 3d: Update warehouse location storage
+        if ($location_code !== '') {
+            // Update or insert into product_locations
+            $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $product_id AND location_code = '$location_code'");
+            if ($chkLoc && $chkLoc->num_rows() > 0) {
+                $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = DATETIME('now') WHERE product_id = $product_id AND location_code = '$location_code'");
+            } else {
+                $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($product_id, '$location_code', $quantity)");
+            }
+            // Update warehouse location status to occupied/partial
+            $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + $quantity WHERE location_code = '$location_code'");
+        }
     }
 
-    echo "<script>alert('Purchase invoice saved and stock updated successfully.'); window.location.href='inventory.php';</script>";
+    echo "<script>alert('Purchase invoice saved successfully. Unified pricing rule applied and stock/locations updated.'); window.location.href='inventory.php';</script>";
 } else {
     echo "Invalid request.";
 }

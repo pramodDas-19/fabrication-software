@@ -183,6 +183,25 @@ try {
                 '{$item['amount']}'
             )
         ");
+
+        // Deduct inventory & record audit log if status is final
+        if ($status === 'final') {
+            $conn->query("UPDATE products SET quantity = MAX(0, quantity - {$item['qty']}) WHERE product_id = {$item['product_id']}");
+            $remarks = "Quotation QUO-" . time() . " Finalized";
+            $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ({$item['product_id']}, 'OUT', {$item['qty']}, '$remarks')");
+            
+            // Check for Cut-Piece tracking (Method 2: Per Running Meter cut-piece rule)
+            if (strtolower($item['mode']) === 'per running meter' || strpos(strtolower($item['mode']), 'meter') !== false) {
+                // If fractional cutting occurred (e.g. standard piece 6m, sold 2m -> 4m cut piece remaining)
+                $stdLength = 6.0;
+                $soldLength = (float)$item['qty'];
+                if ($soldLength < $stdLength && $soldLength > 0) {
+                    $remLength = $stdLength - $soldLength;
+                    $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes) 
+                                  VALUES ({$item['product_id']}, $stdLength, $remLength, 1, 'Logged from Quotation Finalization')");
+                }
+            }
+        }
     }
 
     /* ===============================

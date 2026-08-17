@@ -271,6 +271,50 @@ class SQLiteDB extends mysqli {
                 price REAL,
                 quantity INTEGER,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS warehouse_locations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                location_code TEXT UNIQUE,
+                row_name TEXT,
+                capacity INTEGER DEFAULT 500,
+                used_units INTEGER DEFAULT 0,
+                description TEXT,
+                status TEXT DEFAULT 'empty',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS product_locations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER,
+                location_id INTEGER,
+                location_code TEXT,
+                quantity INTEGER DEFAULT 0,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (product_id) REFERENCES products(product_id),
+                FOREIGN KEY (location_id) REFERENCES warehouse_locations(id)
+            )",
+            "CREATE TABLE IF NOT EXISTS product_variations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER,
+                variation_name TEXT,
+                length TEXT,
+                thickness TEXT,
+                size TEXT,
+                color TEXT,
+                rate REAL,
+                stock_quantity INTEGER DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (product_id) REFERENCES products(product_id)
+            )",
+            "CREATE TABLE IF NOT EXISTS cut_pieces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                product_id INTEGER,
+                original_length REAL,
+                remaining_length REAL,
+                quantity INTEGER DEFAULT 1,
+                location_code TEXT,
+                notes TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (product_id) REFERENCES products(product_id)
             )"
         ];
 
@@ -284,8 +328,53 @@ class SQLiteDB extends mysqli {
             }
         }
 
+        // Migration check for location_code column on products table
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(products)")->fetchAll(PDO::FETCH_ASSOC);
+            $hasLoc = false;
+            foreach ($cols as $col) {
+                if (($col['name'] ?? '') === 'location_code') {
+                    $hasLoc = true;
+                    break;
+                }
+            }
+            if (!$hasLoc) {
+                $this->pdo->exec("ALTER TABLE products ADD COLUMN location_code TEXT");
+            }
+        } catch (PDOException $e) {
+            // Ignore if column already exists
+        }
+
+        // Seed default admin user
         try {
             $this->pdo->exec("INSERT OR IGNORE INTO users (email, password, role) VALUES ('admin@example.com', '0192023a7bbd73250516f069df18b500', 'admin')");
+        } catch (PDOException $e) {
+            $this->setError($e->getMessage());
+        }
+
+        // Seed default warehouse locations if empty
+        try {
+            $locCount = (int)$this->pdo->query("SELECT COUNT(*) FROM warehouse_locations")->fetchColumn();
+            if ($locCount === 0) {
+                $defaultLocs = [
+                    ['A1', 'Row A - Steel Pipes', 500, 0, 'Occupied with standard steel pipes', 'occupied'],
+                    ['A2', 'Row A - Steel Pipes', 500, 0, 'Storage for GI and MS pipes', 'empty'],
+                    ['A3', 'Row A - Steel Pipes', 400, 250, 'Seamless pipes and hollow sections', 'partial'],
+                    ['B1', 'Row B - Fasteners', 1000, 800, 'High tensile bolts, nuts and washers', 'occupied'],
+                    ['B2', 'Row B - Fasteners', 1000, 0, 'Anchor bolts and threaded rods', 'empty'],
+                    ['B3', 'Row B - Fasteners', 1000, 450, 'Stainless steel hardware fittings', 'partial'],
+                    ['C1', 'Row C - Plates/Sheets', 300, 300, 'Hot rolled and cold rolled sheets', 'occupied'],
+                    ['C2', 'Row C - Plates/Sheets', 300, 0, 'Chequered plates and galvanized sheets', 'empty'],
+                    ['C3', 'Row C - Plates/Sheets', 300, 120, 'Coated roofing sheets', 'partial'],
+                    ['D1', 'Row D - Angles & Channels', 600, 600, 'Heavy MS Channels (100x50mm)', 'occupied'],
+                    ['D2', 'Row D - Angles & Channels', 600, 0, 'Equal and unequal steel angles', 'empty'],
+                    ['D3', 'Row D - Angles & Channels', 600, 200, 'T-bars and beam sections', 'partial']
+                ];
+                $stmt = $this->pdo->prepare("INSERT INTO warehouse_locations (location_code, row_name, capacity, used_units, description, status) VALUES (?, ?, ?, ?, ?, ?)");
+                foreach ($defaultLocs as $loc) {
+                    $stmt->execute($loc);
+                }
+            }
         } catch (PDOException $e) {
             $this->setError($e->getMessage());
         }
