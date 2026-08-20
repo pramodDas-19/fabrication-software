@@ -40,7 +40,7 @@ if (!isset($assets_path)) {
 <h6>Manage your products</h6>
 </div>
 <div class="page-btn">
-<a href="addcategorydetails.php" class="btn btn-added"><img src="<?= $assets_path ?>img/icons/plus.svg" alt="img" class="me-1">Add New Product</a>
+<a href="add_product.php" class="btn btn-added"><img src="<?= $assets_path ?>img/icons/plus.svg" alt="img" class="me-1">Add New Product</a>
 </div>
 </div>
 
@@ -100,10 +100,15 @@ if (!isset($assets_path)) {
       <?php
 				   $query_date = date("Y-m-d");
 				  $i=1;
-				  $results1 = $conn->query("select * from products");
-                  while ($row1 = $results1 ? $results1->fetch_array() : null) { 
-			
-				  ?>   
+				  $results1 = $conn->query("
+                      SELECT p.*, c.category_name
+                      FROM products p
+                      LEFT JOIN categories c ON p.category_id = c.category_id
+                      ORDER BY p.product_name ASC
+                  ");
+                  while ($row1 = $results1 ? $results1->fetch_array() : null) {
+
+				  ?>
 
 <tr>
 <td>
@@ -113,24 +118,30 @@ if (!isset($assets_path)) {
 </label>
 </td>
 <td class="productimgname">
-<a><?php echo $row1['product_name']; ?></a>
+<a><?php echo htmlspecialchars($row1['product_name']); ?></a>
 </td>
-<td><a><?php echo $row1['category_id']; ?></a></td>
-<td><a><?php echo $row1['calculation_mode']; ?></a></td>
-<td><a><?php echo $row1['brand_name']; ?></a></td>
-<td><a><?php echo $row1['quantity']; ?></a></td>
-<td><a><?php echo $row1['weight']; ?></a></td>
-<td><a><?php echo $row1['rate']; ?></a></td>
-<td><img src="<?= str_replace('assets/', 'uploads/', $assets_path) ?>product_images/<?php echo $row1['image']; ?>" alt="product" width="80"></td>
+<td><a><?php echo htmlspecialchars($row1['category_name'] ?? 'Uncategorized'); ?></a></td>
+<td><a><?php echo htmlspecialchars($row1['calculation_mode']); ?></a></td>
+<td><a><?php echo htmlspecialchars($row1['brand_name']); ?></a></td>
+<td><a><?php echo htmlspecialchars($row1['quantity']); ?></a></td>
+<td><a><?php echo htmlspecialchars($row1['weight']); ?></a></td>
+<td><a><?php echo htmlspecialchars($row1['rate']); ?></a></td>
+<td>
+<?php if (!empty($row1['image']) && file_exists(__DIR__ . '/../../../public/uploads/product_images/' . $row1['image'])): ?>
+<img src="<?= str_replace('assets/', 'uploads/', $assets_path) ?>product_images/<?php echo htmlspecialchars($row1['image']); ?>" alt="product" width="80">
+<?php else: ?>
+<img src="<?= $assets_path ?>img/icons/upload.svg" alt="no image" width="40">
+<?php endif; ?>
+</td>
 
 <td>
-<a class="me-3" href="">
+<a class="me-3" href="product_card.php?id=<?= $row1['product_id'] ?>" data-bs-toggle="tooltip" title="View">
 <img src="<?= $assets_path ?>img/icons/eye.svg" alt="img">
 </a>
-<a class="me-3" href="">
+<a class="me-3" href="update_product.php?id=<?= $row1['product_id'] ?>" data-bs-toggle="tooltip" title="Edit">
 <img src="<?= $assets_path ?>img/icons/edit.svg" alt="img">
 </a>
-<a class="confirm-text" href="javascript:void(0);">
+<a class="confirm-text" href="/api/delete_product.php?id=<?= $row1['product_id'] ?>" onclick="return confirm('Are you sure you want to delete this product?');" data-bs-toggle="tooltip" title="Delete">
 <img src="<?= $assets_path ?>img/icons/delete.svg" alt="img">
 </a>
 </td>

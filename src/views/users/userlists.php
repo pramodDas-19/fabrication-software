@@ -9,6 +9,11 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     exit;
 }
 
+if ($_SESSION['user']['role'] !== 'admin') {
+    echo "Unauthorized access.";
+    exit;
+}
+
 $role = $_SESSION['user']['role'];
 $query = "SELECT * FROM users ORDER BY id DESC";
 $result = $conn->query($query);

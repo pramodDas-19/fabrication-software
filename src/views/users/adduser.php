@@ -9,29 +9,35 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     exit;
 }
 
+if ($_SESSION['user']['role'] !== 'admin') {
+    echo "Unauthorized access.";
+    exit;
+}
+
 $success = $error = "";
 
 // Handle form submission
 if (isset($_POST['submit'])) {
-    $name = $_POST['name'] ?? '';
-    $email = $_POST['email'] ?? '';
-    $password = md5($_POST['password'] ?? '');
+    $name = trim($_POST['name'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
     $role = trim($_POST['role'] ?? '');
-if ($role == '') {
-    $error = "Role is required.";
-}
 
-    $status = 1;
-    $created_at = date('Y-m-d H:i:s');
-
-
-    $stmt = $conn->prepare("INSERT INTO users (name, email, password, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?)");
-    $stmt->bind_param("ssssis", $name, $email, $password, $role, $status, $created_at);
-
-    if ($stmt->execute()) {
-        $success = "User added successfully!";
+    if ($name === '' || $email === '' || $password === '' || $role === '') {
+        $error = "Name, Email, Password and Role are all required.";
     } else {
-        $error = "Error adding user.";
+        $status = 1;
+        $created_at = date('Y-m-d H:i:s');
+        $hashedPassword = md5($password);
+
+        $stmt = $conn->prepare("INSERT INTO users (name, email, password, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+        $stmt->bind_param("ssssis", $name, $email, $hashedPassword, $role, $status, $created_at);
+
+        if ($stmt->execute()) {
+            $success = "User added successfully!";
+        } else {
+            $error = "Error adding user: " . $conn->error();
+        }
     }
 }
 ?>
@@ -87,11 +93,17 @@ if ($role == '') {
                                 </div>
                             </div>
                             <?php
-                            $roles = [];
+                            // Canonical roles the sidebar knows how to render. Any other
+                            // role already present in the DB (legacy data) is appended
+                            // too, so nothing already in use silently disappears.
+                            $roles = ['admin' => 'Admin', 'sales' => 'Sales', 'inventory_manager' => 'Inventory Manager'];
                             $result = $conn->query("SELECT DISTINCT role FROM users WHERE role IS NOT NULL AND role != '' ORDER BY role ASC");
-                            if ($result && $result->num_rows > 0) {
+                            if ($result) {
                                 while ($row = $result->fetch_assoc()) {
-                                    $roles[] = $row['role'];
+                                    $r = $row['role'];
+                                    if (!isset($roles[$r])) {
+                                        $roles[$r] = ucwords(str_replace('_', ' ', $r));
+                                    }
                                 }
                             }
                             ?>
@@ -101,8 +113,8 @@ if ($role == '') {
                                 <label>Role</label>
                                 <select name="role" class="form-control select2" required>
                                     <option value="">-- Select or enter role --</option>
-                                    <?php foreach ($roles as $r): ?>
-                                        <option value="<?= htmlspecialchars($r) ?>"><?= htmlspecialchars(ucwords(str_replace('_', ' ', $r))) ?></option>
+                                    <?php foreach ($roles as $value => $label): ?>
+                                        <option value="<?= htmlspecialchars($value) ?>"><?= htmlspecialchars($label) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                                 <small>You can type a new role if not listed.</small>
@@ -113,7 +125,7 @@ if ($role == '') {
                             <!-- Submit -->
                             <div class="col-lg-12">
                                 <button type="submit" name="submit" class="btn btn-primary">Submit</button>
-                                <a href="userlist.php" class="btn btn-secondary">Cancel</a>
+                                <a href="userlists.php" class="btn btn-secondary">Cancel</a>
                             </div>
                         </div>
                     </div>

@@ -126,10 +126,6 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                             <label>Category <span class="required-field">*</span></label>
                             <select name="category_id" id="category_select" class="form-control select2" required>
                                 <option value="">Select Category</option>
-                                <option value="1">Structural Steel</option>
-                                <option value="2">Pipes & Tubes</option>
-                                <option value="3">Fasteners</option>
-                                <option value="4">Flat Sheets</option>
                             </select>
                         </div>
                     </div>
@@ -302,17 +298,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Storage Location <span class="required-field">*</span></label>
-                            <select name="storage_location" class="form-control" required>
+                            <select name="storage_location" id="storage_location_select" class="form-control" required>
                                 <option value="">Select Location</option>
-                                <option value="A1">Row A - Location A1 (Steel Pipes)</option>
-                                <option value="A2">Row A - Location A2 (Steel Pipes)</option>
-                                <option value="A3">Row A - Location A3 (Steel Pipes)</option>
-                                <option value="B1">Row B - Location B1 (Fasteners)</option>
-                                <option value="B2">Row B - Location B2 (Fasteners)</option>
-                                <option value="B3">Row B - Location B3 (Fasteners)</option>
-                                <option value="C1">Row C - Location C1 (Plates/Sheets)</option>
-                                <option value="C2">Row C - Location C2 (Plates/Sheets)</option>
-                                <option value="C3">Row C - Location C3 (Plates/Sheets)</option>
                             </select>
                         </div>
                     </div>
@@ -372,6 +359,45 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 <script src="<?= $assets_path ?>js/script.js"></script>
 
 <script>
+let categoriesData = [];
+
+function escapeAttr(str) {
+    return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function escapeHtml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function loadCategoryOptions() {
+    $.getJSON('/api/get_categories.php', function(res) {
+        if (res.status !== 'success') {
+            return;
+        }
+        categoriesData = res.data || [];
+        const catSelect = $('#category_select');
+        catSelect.empty().append('<option value="">Select Category</option>');
+        categoriesData.forEach(cat => {
+            catSelect.append(`<option value="${cat.id}">${escapeHtml(cat.name)}</option>`);
+        });
+        catSelect.trigger('change.select2');
+    });
+}
+
+function loadLocationOptions() {
+    $.getJSON('/api/get_locations.php', function(res) {
+        if (res.status !== 'success') {
+            return;
+        }
+        const locSelect = $('#storage_location_select');
+        locSelect.empty().append('<option value="">Select Location</option>');
+        (res.data || []).forEach(loc => {
+            const label = (loc.row_name ? loc.row_name + ' - ' : '') + loc.location_code;
+            locSelect.append(`<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`);
+        });
+    });
+}
+
 $(document).ready(function() {
     $('.select2').select2({
         placeholder: "Select an option",
@@ -379,46 +405,28 @@ $(document).ready(function() {
         width: '100%'
     });
 
+    loadCategoryOptions();
+    loadLocationOptions();
+
     // Load subcategories based on category selection
     $('#category_select').on('change', function() {
         const categoryId = $(this).val();
-        const subcategories = {
-            '1': [
-                {id: 11, name: 'Channels'},
-                {id: 12, name: 'Angles'},
-                {id: 13, name: 'Beams'}
-            ],
-            '2': [
-                {id: 21, name: 'Mild Steel Pipes'},
-                {id: 22, name: 'Seamless Pipes'},
-                {id: 23, name: 'Hollow Sections'}
-            ],
-            '3': [
-                {id: 31, name: 'Bolts'},
-                {id: 32, name: 'Nuts'},
-                {id: 33, name: 'Screws'}
-            ],
-            '4': [
-                {id: 41, name: 'Chequered Plates'},
-                {id: 42, name: 'Galvanized Sheets'},
-                {id: 43, name: 'Cold Rolled Sheets'}
-            ]
-        };
-
-        const subcat Select = $('#subcategory_select');
+        const subcatSelect = $('#subcategory_select');
         subcatSelect.empty().append('<option value="">Select Sub-Category</option>');
 
-        if (subcategories[categoryId]) {
-            subcategories[categoryId].forEach(sub => {
-                subcatSelect.append(`<option value="${sub.id}">${sub.name}</option>`);
+        const category = categoriesData.find(cat => String(cat.id) === String(categoryId));
+        if (category) {
+            (category.subcategories || []).forEach(sub => {
+                subcatSelect.append(`<option value="${sub.id}">${escapeHtml(sub.name)}</option>`);
             });
         }
+        subcatSelect.trigger('change.select2');
     });
 
     // Form submission
     $('#productForm').on('submit', function(e) {
         e.preventDefault();
-        
+
         // Validate measurement method selection
         const measurementMethod = $('input[name="measurement_method"]:checked').val();
         if (!measurementMethod) {
@@ -426,13 +434,28 @@ $(document).ready(function() {
             return false;
         }
 
-        // Frontend demo - in production, this would be an AJAX call
         const formData = new FormData(this);
-        console.log('Saving product:', Object.fromEntries(formData));
-        alert('Product saved successfully (frontend demo)');
-        
-        // Redirect to product list
-        window.location.href = 'productlist.php';
+        const submitBtn = $(this).find('button[type="submit"]');
+        submitBtn.prop('disabled', true);
+
+        $.ajax({
+            url: '/api/save_full_product.php',
+            type: 'POST',
+            data: formData,
+            processData: false,
+            contentType: false,
+            dataType: 'json'
+        }).done(function(res) {
+            if (res.status === 'success') {
+                window.location.href = 'productlist.php';
+            } else {
+                alert('Error: ' + res.message);
+                submitBtn.prop('disabled', false);
+            }
+        }).fail(function() {
+            alert('Failed to save product.');
+            submitBtn.prop('disabled', false);
+        });
     });
 });
 

@@ -175,6 +175,14 @@ class SQLiteDB extends mysqli {
                 category_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category_name TEXT UNIQUE
             )",
+            "CREATE TABLE IF NOT EXISTS subcategories (
+                subcategory_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category_id INTEGER,
+                subcategory_name TEXT,
+                description TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (category_id) REFERENCES categories(category_id)
+            )",
             "CREATE TABLE IF NOT EXISTS products (
                 product_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category_id INTEGER,
@@ -344,6 +352,49 @@ class SQLiteDB extends mysqli {
             }
             if (!$hasLoc) {
                 $this->pdo->exec("ALTER TABLE products ADD COLUMN location_code TEXT");
+            }
+        } catch (PDOException $e) {
+            // Ignore if column already exists
+        }
+
+        // Migration check for extended profile columns on products table
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(products)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            $extraCols = [
+                'subcategory_id' => 'INTEGER',
+                'quality_grade' => 'TEXT',
+                'standard_size' => 'TEXT',
+                'specifications' => 'TEXT',
+                'colour' => 'TEXT',
+                'base_price' => 'REAL',
+                'price_unit' => 'TEXT',
+                'description' => 'TEXT',
+                'ordering_instructions' => 'TEXT',
+                'delivery_instructions' => 'TEXT',
+                'zone' => 'TEXT'
+            ];
+            foreach ($extraCols as $colName => $colType) {
+                if (!in_array($colName, $existingCols, true)) {
+                    $this->pdo->exec("ALTER TABLE products ADD COLUMN $colName $colType");
+                }
+            }
+        } catch (PDOException $e) {
+            // Ignore if column already exists
+        }
+
+        // Migration check for description column on categories table
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(categories)")->fetchAll(PDO::FETCH_ASSOC);
+            $hasDesc = false;
+            foreach ($cols as $col) {
+                if (($col['name'] ?? '') === 'description') {
+                    $hasDesc = true;
+                    break;
+                }
+            }
+            if (!$hasDesc) {
+                $this->pdo->exec("ALTER TABLE categories ADD COLUMN description TEXT");
             }
         } catch (PDOException $e) {
             // Ignore if column already exists

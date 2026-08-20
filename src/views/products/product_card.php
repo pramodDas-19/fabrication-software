@@ -11,6 +11,40 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
 // Get product ID from URL parameter
 $product_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
+
+$product = null;
+if ($product_id > 0) {
+    $result = $conn->query("
+        SELECT p.*, c.category_name, s.subcategory_name
+        FROM products p
+        LEFT JOIN categories c ON p.category_id = c.category_id
+        LEFT JOIN subcategories s ON p.subcategory_id = s.subcategory_id
+        WHERE p.product_id = $product_id
+    ");
+    $product = $result ? $result->fetch_assoc() : null;
+}
+
+function calcModeLabel($mode) {
+    $map = [
+        'per_piece' => 'Per Piece',
+        'per_meter' => 'Per Running Meter',
+        'per_foot' => 'Per Running Feet'
+    ];
+    if ($mode === null || $mode === '') return 'Not specified';
+    return $map[$mode] ?? $mode;
+}
+
+function priceUnitLabel($unit) {
+    $map = [
+        'per_piece' => 'Piece',
+        'per_kg' => 'Kg',
+        'per_meter' => 'Meter',
+        'per_foot' => 'Foot',
+        'per_ton' => 'Ton'
+    ];
+    if ($unit === null || $unit === '') return 'unit';
+    return $map[$unit] ?? $unit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -316,98 +350,124 @@ $product_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 </div>
 
 <div class="product-card-container">
+    <?php if (!$product): ?>
+    <div class="alert alert-danger">Product not found.</div>
+    <?php else: ?>
+    <?php
+        $imageExists = !empty($product['image']) && file_exists(__DIR__ . '/../../../public/uploads/product_images/' . $product['image']);
+        $imageUrl = $imageExists ? str_replace('assets/', 'uploads/', $assets_path) . 'product_images/' . rawurlencode($product['image']) : null;
+        $totalValue = (float)$product['quantity'] * (float)$product['rate'];
+    ?>
     <div class="product-card">
-        
+
         <!-- Header -->
         <div class="product-card-header">
-            <h1>MS CHANNEL 100x50mm</h1>
+            <h1><?= htmlspecialchars($product['product_name']) ?></h1>
             <div class="product-breadcrumb">
-                <a href="#">Structural Steel</a>
+                <?php if (!empty($product['category_name'])): ?>
+                    <a href="categories.php"><?= htmlspecialchars($product['category_name']) ?></a>
+                <?php endif; ?>
+                <?php if (!empty($product['subcategory_name'])): ?>
+                    <span>›</span>
+                    <a href="categories.php"><?= htmlspecialchars($product['subcategory_name']) ?></a>
+                <?php endif; ?>
                 <span>›</span>
-                <a href="#">Channels</a>
-                <span>›</span>
-                <span>MS CHANNEL 100x50mm</span>
+                <span><?= htmlspecialchars($product['product_name']) ?></span>
             </div>
         </div>
 
         <!-- Body -->
         <div class="product-card-body">
-            
+
+            <?php if ($imageUrl): ?>
+            <img src="<?= $imageUrl ?>" alt="<?= htmlspecialchars($product['product_name']) ?>" class="product-image">
+            <?php endif; ?>
+
             <!-- Inventory Status -->
             <div class="inventory-status">
                 <div class="inventory-status-icon">📦</div>
                 <div class="inventory-status-info">
-                    <h3>In Stock: 120 Pieces</h3>
-                    <p>Total: 720 meters available</p>
+                    <h3>In Stock: <?= (int)$product['quantity'] ?> <?= htmlspecialchars(priceUnitLabel($product['price_unit'])) ?><?= (int)$product['quantity'] === 1 ? '' : 's' ?></h3>
+                    <p>Total Stock Value: ₹<?= number_format($totalValue, 2) ?></p>
                 </div>
+                <?php if (!empty($product['location_code'])): ?>
                 <div class="location-badge">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
                         <circle cx="12" cy="10" r="3"></circle>
                     </svg>
-                    A3 (Steel Yard East)
+                    <?= htmlspecialchars($product['location_code']) ?><?= !empty($product['zone']) ? ' (' . htmlspecialchars($product['zone']) . ')' : '' ?>
                 </div>
+                <?php endif; ?>
             </div>
 
             <!-- Product Information Grid -->
             <div class="product-info-grid">
                 <div class="info-item">
                     <span class="info-label">Measurement Method</span>
-                    <span class="info-value highlight">Per Running Meter</span>
+                    <span class="info-value highlight"><?= htmlspecialchars(calcModeLabel($product['calculation_mode'])) ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Standard Size</span>
-                    <span class="info-value">6.0 Meters</span>
+                    <span class="info-value"><?= !empty($product['standard_size']) ? htmlspecialchars($product['standard_size']) : 'Not specified' ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Weight per Piece</span>
-                    <span class="info-value">57.0 kg</span>
+                    <span class="info-value"><?= !empty($product['weight']) ? htmlspecialchars($product['weight']) . ' kg' : 'Not specified' ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Current Price</span>
-                    <span class="info-value price">₹4,500 per Piece</span>
+                    <span class="info-value price">₹<?= number_format((float)$product['rate'], 2) ?> per <?= htmlspecialchars(priceUnitLabel($product['price_unit'])) ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Brand</span>
-                    <span class="info-value">Tata Steel</span>
+                    <span class="info-value"><?= !empty($product['brand_name']) ? htmlspecialchars($product['brand_name']) : 'Not specified' ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Quality / Grade</span>
-                    <span class="info-value">IS 2062 Grade E250</span>
+                    <span class="info-value"><?= !empty($product['quality_grade']) ? htmlspecialchars($product['quality_grade']) : 'Not specified' ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Colour</span>
-                    <span class="info-value">Black (Hot Rolled)</span>
+                    <span class="info-value"><?= !empty($product['colour']) ? htmlspecialchars($product['colour']) : 'Not specified' ?></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Product Size</span>
-                    <span class="info-value">100x50mm</span>
+                    <span class="info-value"><?= !empty($product['size']) ? htmlspecialchars($product['size']) : 'Not specified' ?></span>
                 </div>
             </div>
 
             <!-- Description -->
+            <?php if (!empty($product['description'])): ?>
             <div class="product-description">
                 <h3>Description</h3>
-                <p>Premium hot-rolled structural steel channel suitable for construction, fabrication, and industrial applications. Manufactured to IS 2062 standards ensuring high quality and durability. Ideal for building frames, supports, and structural frameworks.</p>
+                <p><?= nl2br(htmlspecialchars($product['description'])) ?></p>
             </div>
+            <?php endif; ?>
 
             <!-- Specifications -->
+            <?php if (!empty($product['specifications'])): ?>
             <div class="specifications-box">
                 <h3>Specifications</h3>
-                <p>IS 2062 Grade E250, Hot Rolled, Surface: Black, Tolerance: As per IS 1852, Length: 6.0 meters ± 10mm, Web Thickness: 5mm, Flange Thickness: 8mm</p>
+                <p><?= nl2br(htmlspecialchars($product['specifications'])) ?></p>
             </div>
+            <?php endif; ?>
 
             <!-- Ordering Instructions -->
+            <?php if (!empty($product['ordering_instructions'])): ?>
             <div class="instructions-box">
                 <h3>Ordering Instructions</h3>
-                <p>Must order in bundles of 5 pieces. Minimum order quantity: 10 pieces. Custom lengths available on request (subject to minimum quantity requirements).</p>
+                <p><?= nl2br(htmlspecialchars($product['ordering_instructions'])) ?></p>
             </div>
+            <?php endif; ?>
 
             <!-- Delivery Instructions -->
+            <?php if (!empty($product['delivery_instructions'])): ?>
             <div class="instructions-box" style="background: #d4efdf; border-color: #27ae60;">
                 <h3 style="color: #1e8449;">Delivery Instructions</h3>
-                <p style="color: #1e8449;">Requires crane unloading for full truckloads. Handle with appropriate lifting equipment. Store in dry conditions to prevent corrosion. Stack horizontally with proper support.</p>
+                <p style="color: #1e8449;"><?= nl2br(htmlspecialchars($product['delivery_instructions'])) ?></p>
             </div>
+            <?php endif; ?>
 
             <!-- Action Buttons -->
             <div class="action-buttons">
@@ -428,6 +488,7 @@ $product_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
 </div>

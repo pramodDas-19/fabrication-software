@@ -20,6 +20,51 @@ $selected_customer = $_GET['new_customer'] ?? '';
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php';?>
 <style>
+    .form-section {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+        border: 1px solid #e9ecef;
+    }
+    .form-section-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #1a5276;
+        margin-bottom: 16px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #5dade2;
+    }
+    .required-field {
+        color: #e74c3c;
+    }
+    .btn-submit {
+        background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%);
+        color: white;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 8px;
+        font-weight: 600;
+        transition: all 0.2s ease;
+    }
+    .btn-submit:hover {
+        color: white;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(30, 90, 168, 0.3);
+    }
+    .btn-cancel {
+        background: #fff;
+        color: #666;
+        border: 1px solid #dee2e6;
+        padding: 12px 24px;
+        border-radius: 8px;
+        font-weight: 600;
+        transition: all 0.2s ease;
+    }
+    .btn-cancel:hover {
+        background: #f8f9fa;
+        border-color: #adb5bd;
+    }
     .stock-warning {
         color: #dc3545;
         font-size: 11px;
@@ -30,8 +75,52 @@ $selected_customer = $_GET['new_customer'] ?? '';
         background-color: #ffe3e3;
         border-radius: 4px;
     }
+    #quotationProductsTable thead th {
+        background: #ebf5fb;
+        color: #1a5276;
+        font-weight: 700;
+        font-size: 13px;
+        border-bottom: 2px solid #5dade2;
+    }
+    #quotationProductsTable td {
+        vertical-align: middle;
+    }
+    .total-order {
+        background: #f8f9fa;
+        border-radius: 8px;
+        border: 1px solid #e9ecef;
+        padding: 20px 24px;
+    }
+    .total-order ul li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 0;
+    }
+    .total-order ul li h4 {
+        font-size: 14px;
+        font-weight: 600;
+        color: #666;
+        margin: 0;
+    }
+    .total-order ul li h5 {
+        font-size: 15px;
+        font-weight: 600;
+        color: #2c3e50;
+        margin: 0;
+    }
+    .total-order ul li.total {
+        border-top: 2px solid #5dade2;
+        margin-top: 8px;
+        padding-top: 14px;
+    }
+    .total-order ul li.total h4,
+    .total-order ul li.total h5 {
+        font-size: 18px;
+        font-weight: 700;
+        color: #1a5276;
+    }
 </style>
-</head>
 <body>
 <div id="global-loader">
 <div class="whirly-loader"> </div>
@@ -39,189 +128,7 @@ $selected_customer = $_GET['new_customer'] ?? '';
 
 <div class="main-wrapper">
 
-<div class="header">
-
-<div class="header-left active">
-<a href="index.html" class="logo">
-<img src="../../public/../../public/assets/img/logo.png" alt="">
-</a>
-<a href="index.html" class="logo-small">
-<img src="../../public/../../public/assets/img/logo-small.png" alt="">
-</a>
-<a id="toggle_btn" href="javascript:void(0);">
-</a>
-</div>
-
-<a id="mobile_btn" class="mobile_btn" href="#sidebar">
-<span class="bar-icon">
-<span></span>
-<span></span>
-<span></span>
-</span>
-</a>
-
-<ul class="nav user-menu">
-
-<li class="nav-item">
-<div class="top-nav-search">
-<a href="javascript:void(0);" class="responsive-search">
-<i class="fa fa-search"></i>
-</a>
-<form action="#">
-<div class="searchinputs">
-<input type="text" placeholder="Search Here ...">
-<div class="search-addon">
-<span><img src="../../public/../../public/assets/img/icons/closes.svg" alt="img"></span>
-</div>
-</div>
-<a class="btn" id="searchdiv"><img src="../../public/assets/img/icons/search.svg" alt="img"></a>
-</form>
-</div>
-</li>
-
-
-<li class="nav-item dropdown has-arrow flag-nav">
-<a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="javascript:void(0);" role="button">
-<img src="../../public/assets/img/flags/us1.png" alt="" height="20">
-</a>
-<div class="dropdown-menu dropdown-menu-right">
-<a href="javascript:void(0);" class="dropdown-item">
-<img src="../../public/assets/img/flags/us.png" alt="" height="16"> English
-</a>
-<a href="javascript:void(0);" class="dropdown-item">
-<img src="../../public/assets/img/flags/fr.png" alt="" height="16"> French
-</a>
-<a href="javascript:void(0);" class="dropdown-item">
-<img src="../../public/assets/img/flags/es.png" alt="" height="16"> Spanish
-</a>
-<a href="javascript:void(0);" class="dropdown-item">
-<img src="../../public/assets/img/flags/de.png" alt="" height="16"> German
-</a>
-</div>
-</li>
-
-
-<li class="nav-item dropdown">
-<a href="javascript:void(0);" class="dropdown-toggle nav-link" data-bs-toggle="dropdown">
-<img src="../../public/assets/img/icons/notification-bing.svg" alt="img"> <span class="badge rounded-pill">4</span>
-</a>
-<div class="dropdown-menu notifications">
-<div class="topnav-dropdown-header">
-<span class="notification-title">Notifications</span>
-<a href="javascript:void(0)" class="clear-noti"> Clear All </a>
-</div>
-<div class="noti-content">
-<ul class="notification-list">
-<li class="notification-message">
-<a href="activities.html">
-<div class="media d-flex">
-<span class="avatar shrink-0">
-<img alt="" src="../../public/assets/img/profiles/avatar-02.jpg">
-</span>
-<div class="media-body grow">
-<p class="noti-details"><span class="noti-title">John Doe</span> added new task <span class="noti-title">Patient appointment booking</span></p>
-<p class="noti-time"><span class="notification-time">4 mins ago</span></p>
-</div>
-</div>
-</a>
-</li>
-<li class="notification-message">
-<a href="activities.html">
-<div class="media d-flex">
-<span class="avatar shrink-0">
-<img alt="" src="../../public/assets/img/profiles/avatar-03.jpg">
-</span>
-<div class="media-body grow">
-<p class="noti-details"><span class="noti-title">Tarah Shropshire</span> changed the task name <span class="noti-title">Appointment booking with payment gateway</span></p>
-<p class="noti-time"><span class="notification-time">6 mins ago</span></p>
-</div>
-</div>
-</a>
-</li>
-<li class="notification-message">
-<a href="activities.html">
-<div class="media d-flex">
-<span class="avatar shrink-0">
-<img alt="" src="../../public/assets/img/profiles/avatar-06.jpg">
-</span>
-<div class="media-body grow">
-<p class="noti-details"><span class="noti-title">Misty Tison</span> added <span class="noti-title">Domenic Houston</span> and <span class="noti-title">Claire Mapes</span> to project <span class="noti-title">Doctor available module</span></p>
-<p class="noti-time"><span class="notification-time">8 mins ago</span></p>
-</div>
-</div>
-</a>
-</li>
-<li class="notification-message">
-<a href="activities.html">
-<div class="media d-flex">
-<span class="avatar shrink-0">
-<img alt="" src="../../public/assets/img/profiles/avatar-17.jpg">
-</span>
-<div class="media-body grow">
-<p class="noti-details"><span class="noti-title">Rolland Webber</span> completed task <span class="noti-title">Patient and Doctor video conferencing</span></p>
-<p class="noti-time"><span class="notification-time">12 mins ago</span></p>
-</div>
-</div>
-</a>
-</li>
-<li class="notification-message">
-<a href="activities.html">
-<div class="media d-flex">
-<span class="avatar shrink-0">
-<img alt="" src="../../public/assets/img/profiles/avatar-13.jpg">
-</span>
-<div class="media-body grow">
-<p class="noti-details"><span class="noti-title">Bernardo Galaviz</span> added new task <span class="noti-title">Private chat module</span></p>
-<p class="noti-time"><span class="notification-time">2 days ago</span></p>
-</div>
-</div>
-</a>
-</li>
-</ul>
-</div>
-<div class="topnav-dropdown-footer">
-<a href="activities.html">View all Notifications</a>
-</div>
-</div>
-</li>
-
-<li class="nav-item dropdown has-arrow main-drop">
-<a href="javascript:void(0);" class="dropdown-toggle nav-link userset" data-bs-toggle="dropdown">
-<span class="user-img"><img src="../../public/assets/img/profiles/avator1.jpg" alt="">
-<span class="status online"></span></span>
-</a>
-<div class="dropdown-menu menu-drop-user">
-<div class="profilename">
-<div class="profileset">
-<span class="user-img"><img src="../../public/assets/img/profiles/avator1.jpg" alt="">
-<span class="status online"></span></span>
-<div class="profilesets">
-<h6>John Doe</h6>
-<h5>Admin</h5>
-</div>
-</div>
-<hr class="m-0">
-<a class="dropdown-item" href="profile.html"> <i class="me-2" data-feather="user"></i> My Profile</a>
-<a class="dropdown-item" href="generalsettings.html"><i class="me-2" data-feather="settings"></i>Settings</a>
-<hr class="m-0">
-<a class="dropdown-item logout pb-0" href="signin.html"><img src="../../public/assets/img/icons/log-out.svg" class="me-2" alt="img">Logout</a>
-</div>
-</div>
-</li>
-</ul>
-
-
-<div class="dropdown mobile-user-menu">
-<a href="javascript:void(0);" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa fa-ellipsis-v"></i></a>
-<div class="dropdown-menu dropdown-menu-right">
-<a class="dropdown-item" href="profile.html">My Profile</a>
-<a class="dropdown-item" href="generalsettings.html">Settings</a>
-<a class="dropdown-item" href="signin.html">Logout</a>
-</div>
-</div>
-
-</div>
-
+<?php include __DIR__ . '/../partials/header.php'; ?>
 
 <?php include __DIR__ . '/../partials/sidebar.php';?>
 
@@ -241,258 +148,259 @@ $selected_customer = $_GET['new_customer'] ?? '';
           <?php endif; ?>
 
           <form action="quotation_save.php" method="post" id="quotationForm">
-            <div class="row">
-              <!-- Customer Dropdown with + icon -->
-              <div class="col-lg-4 col-sm-6 col-12">
-                <div class="form-group">
-                  <label>Customer Name</label>
-                  <div class="row">
-                    <div class="col-lg-10 col-sm-10 col-10">
-                      <select name="client_id" class="form-control" id="customer_select" required>
-                        <option value="">Select Customer</option>
-                        <?php
-                        $res = $conn->query("SELECT id, name FROM customers");
-                        if ($res) {
-                            while ($row = $res->fetch_assoc()) {
-                                $selected = ($row['id'] == $selected_customer) ? 'selected' : '';
-                                echo "<option value='{$row['id']}' $selected>{$row['name']}</option>";
-                            }
-                        }
-                        ?>
-                      </select>
-                    </div>
-                    <div class="col-lg-2 col-sm-2 col-2 ps-0">
-                      <div class="add-icon">
-                        <a href="add_customer.php">
-                          <img src="../../public/assets/img/icons/plus1.svg" alt="Add" title="Add New Customer">
-                        </a>
+
+            <!-- Customer Information -->
+            <div class="form-section">
+              <div class="form-section-title">Customer Information</div>
+              <div class="row">
+                <!-- Customer Dropdown with + icon -->
+                <div class="col-lg-4 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Customer Name <span class="required-field">*</span></label>
+                    <div class="row">
+                      <div class="col-lg-10 col-sm-10 col-10">
+                        <select name="client_id" class="form-control" id="customer_select" required>
+                          <option value="">Select Customer</option>
+                          <?php
+                          $res = $conn->query("SELECT id, name FROM customers");
+                          if ($res) {
+                              while ($row = $res->fetch_assoc()) {
+                                  $selected = ($row['id'] == $selected_customer) ? 'selected' : '';
+                                  echo "<option value='{$row['id']}' $selected>{$row['name']}</option>";
+                              }
+                          }
+                          ?>
+                        </select>
+                      </div>
+                      <div class="col-lg-2 col-sm-2 col-2 ps-0">
+                        <div class="add-icon">
+                          <a href="../customers/add_customer.php">
+                            <img src="<?= $assets_path ?>img/icons/plus1.svg" alt="Add" title="Add New Customer">
+                          </a>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <div class="col-lg-4 col-sm-6 col-12">
-                <div class="form-group">
-                  <label>Phone</label>
-                  <input type="text" name="client_phone" id="client_phone" class="form-control" readonly>
+                <div class="col-lg-4 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Phone</label>
+                    <input type="text" name="client_phone" id="client_phone" class="form-control" readonly>
+                  </div>
+                </div>
+
+                <div class="col-lg-4 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Company</label>
+                    <input type="text" name="client_company" id="client_company" class="form-control" readonly>
+                  </div>
+                </div>
+
+                <div class="col-lg-4 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Contact Person</label>
+                    <input type="text" name="contact_person" id="contact_person" class="form-control" readonly>
+                  </div>
+                </div>
+
+                <div class="col-lg-8 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Address</label>
+                    <textarea name="client_address" id="client_address" class="form-control" readonly></textarea>
+                  </div>
+                </div>
+
+                <div class="col-lg-12">
+                  <div class="form-group">
+                    <label>Additional Info</label>
+                    <textarea name="additional_info" id="additional_info" class="form-control" readonly></textarea>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div class="col-lg-4 col-sm-6 col-12">
-                <div class="form-group">
-                  <label>Company</label>
-                  <input type="text" name="client_company" id="client_company" class="form-control" readonly>
-                </div>
+            <!-- Product Entry Section -->
+            <div class="form-section">
+              <div class="form-section-title">Products</div>
+              <div class="table-responsive">
+              <table class="table" id="quotationProductsTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:220px;">Product Name</th>
+                    <th style="min-width:110px;">Calc. Mode</th>
+                    <th style="min-width:80px;">Qty</th>
+                    <th style="min-width:110px;">Base Price</th>
+                    <th style="min-width:80px;">+/-</th>
+                    <th style="min-width:110px;">Final Price</th>
+                    <th style="min-width:110px;">Subtotal</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="product_rows">
+                  <tr class="product_row">
+                    <!-- Product Name Search -->
+                    <td>
+                      <div class="input-groupicon">
+                        <select name="product_id[]" class="form-control product_select" required>
+                          <option value="">Select Product</option>
+                          <?php
+                            $products = $conn->query("SELECT product_id, product_name FROM products");
+                            if ($products) {
+                              while ($p = $products->fetch_assoc()) {
+                                echo "<option value='{$p['product_id']}'>{$p['product_name']}</option>";
+                              }
+                            }
+                          ?>
+                        </select>
+                        <div class="addonset">
+                          <img src="<?= $assets_path ?>img/icons/scanners.svg" alt="Scan">
+                        </div>
+                      </div>
+                      <!-- Stock: tracked internally for validation, not shown to the user -->
+                      <input type="hidden" class="stock_display">
+                    </td>
+
+                    <!-- Calculation Mode: auto-filled from the product, not user-picked -->
+                    <td>
+                      <input type="text" name="mode[]" class="form-control calc_mode" readonly placeholder="Auto">
+                    </td>
+
+                    <!-- Quantity -->
+                    <td>
+                      <input type="number" name="quantity[]" class="form-control qty" min="1" required>
+                      <span class="stock-warning" style="display:none;">Exceeds stock!</span>
+                    </td>
+
+                    <!-- Base Price -->
+                    <td>
+                      <input type="text" name="base_price[]" class="form-control base_price" readonly>
+                    </td>
+
+                    <!-- +/- Adjustment: markup (+) or discount (-) applied to base price -->
+                    <td>
+                      <input type="number" step="0.01" name="adjustment[]" class="form-control adjustment" value="0" title="Positive = markup, Negative = discount off base price">
+                    </td>
+
+                    <!-- Final Price: auto = base + adjustment, still editable -->
+                    <td>
+                      <input type="text" name="final_price[]" class="form-control final_price">
+                    </td>
+
+                    <!-- Subtotal: final_price * qty, read-only, auto-calculated -->
+                    <td>
+                      <input type="text" name="subtotal[]" class="form-control subtotal" readonly>
+                    </td>
+
+                    <!-- Remove row -->
+                    <td>
+                      <button type="button" class="btn btn-danger remove_row">×</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
               </div>
 
-              <div class="col-lg-4 col-sm-6 col-12">
-                <div class="form-group">
-                  <label>Contact Person</label>
-                  <input type="text" name="contact_person" id="contact_person" class="form-control" readonly>
+              <div class="text-end mt-2">
+                <button type="button" class="btn btn-cancel" id="add_product">+ Add Product</button>
+              </div>
+            </div>
+
+            <!-- Pricing Adjustments -->
+            <div class="form-section">
+              <div class="form-section-title">Pricing Adjustments</div>
+              <div class="row">
+                <div class="col-lg-3 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Margin %</label>
+                    <input type="number" name="margin" id="margin" class="form-control" step="0.01" value="0">
+                  </div>
+                </div>
+                <div class="col-lg-3 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Discount %</label>
+                    <input type="number" name="discount" id="discount" class="form-control" step="0.01" value="0">
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div class="col-lg-8 col-sm-6 col-12">
-                <div class="form-group">
-                  <label>Address</label>
-                  <textarea name="client_address" id="client_address" class="form-control" readonly></textarea>
+            <!-- Follow-up -->
+            <div class="form-section">
+              <div class="form-section-title">Follow-up</div>
+              <div class="row">
+                <div class="col-lg-3 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Follow-up Date</label>
+                    <input type="date" name="followup_date" class="form-control">
+                  </div>
+                </div>
+                <div class="col-lg-3 col-sm-6 col-12">
+                  <div class="form-group">
+                    <label>Follow-up Method</label>
+                    <select name="method" class="form-control">
+                      <option value="call">Call</option>
+                      <option value="email">Email</option>
+                      <option value="message">Message</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="col-lg-6 col-sm-12 col-12">
+                  <div class="form-group">
+                    <label>Follow-up Notes</label>
+                    <input type="text" name="notes" class="form-control">
+                  </div>
                 </div>
               </div>
+            </div>
 
+            <!-- Order summary -->
+            <div class="row">
+              <div class="col-lg-5 col-md-7 col-12 ms-auto">
+                <div class="total-order">
+                  <ul>
+                    <li>
+                      <h4>Items Subtotal</h4>
+                      <h5>$ <span id="itemsSubtotal">0.00</span></h5>
+                    </li>
+                    <li>
+                      <h4>Margin</h4>
+                      <h5>$ <span id="marginAmt">0.00</span></h5>
+                    </li>
+                    <li>
+                      <h4>Discount</h4>
+                      <h5>$ <span id="discountAmt">0.00</span></h5>
+                    </li>
+                    <li class="total">
+                      <h4>Grand Total</h4>
+                      <h5>$ <span id="grandTotalAmt">0.00</span></h5>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <input type="hidden" name="grand_total" id="grand_total_input">
+
+            <div class="row">
               <div class="col-lg-12">
-                <div class="form-group">
-                  <label>Additional Info</label>
-                  <textarea name="additional_info" id="additional_info" class="form-control" readonly></textarea>
+                <div class="form-group" style="text-align: right; margin-top: 20px;">
+                  <button type="submit" name="save_draft" class="btn btn-cancel me-2">Save as Draft</button>
+                  <button type="submit" name="save_final" class="btn btn-submit" id="finalizeBtn">Save & Finalize</button>
                 </div>
               </div>
+            </div>
 
-<!-- Product Entry Section -->
-<div class="table-responsive">
-<table class="table" id="quotationProductsTable">
-  <thead>
-    <tr>
-      <th style="min-width:220px;">Product Name</th>
-      <th style="min-width:110px;">Calc. Mode</th>
-      <th style="min-width:80px;">Qty</th>
-      <th style="min-width:110px;">Base Price</th>
-      <th style="min-width:80px;">+/-</th>
-      <th style="min-width:110px;">Final Price</th>
-      <th style="min-width:110px;">Subtotal</th>
-      <th></th>
-    </tr>
-  </thead>
-  <tbody id="product_rows">
-    <tr class="product_row">
-      <!-- Product Name Search -->
-      <td>
-        <div class="input-groupicon">
-          <select name="product_id[]" class="form-control product_select" required>
-            <option value="">Select Product</option>
-            <?php
-              $products = $conn->query("SELECT product_id, product_name FROM products");
-              if ($products) {
-                while ($p = $products->fetch_assoc()) {
-                  echo "<option value='{$p['product_id']}'>{$p['product_name']}</option>";
-                }
-              }
-            ?>
-          </select>
-          <div class="addonset">
-            <img src="../../public/assets/img/icons/scanners.svg" alt="Scan">
-          </div>
+          </form>
         </div>
-        <!-- Stock: tracked internally for validation, not shown to the user -->
-        <input type="hidden" class="stock_display">
-      </td>
+      </div>
 
-      <!-- Calculation Mode: auto-filled from the product, not user-picked -->
-      <td>
-        <input type="text" name="mode[]" class="form-control calc_mode" readonly placeholder="Auto">
-      </td>
-
-      <!-- Quantity -->
-      <td>
-        <input type="number" name="quantity[]" class="form-control qty" min="1" required>
-        <span class="stock-warning" style="display:none;">Exceeds stock!</span>
-      </td>
-
-      <!-- Base Price -->
-      <td>
-        <input type="text" name="base_price[]" class="form-control base_price" readonly>
-      </td>
-
-      <!-- +/- Adjustment: markup (+) or discount (-) applied to base price -->
-      <td>
-        <input type="number" step="0.01" name="adjustment[]" class="form-control adjustment" value="0" title="Positive = markup, Negative = discount off base price">
-      </td>
-
-      <!-- Final Price: auto = base + adjustment, still editable -->
-      <td>
-        <input type="text" name="final_price[]" class="form-control final_price">
-      </td>
-
-      <!-- Subtotal: final_price * qty, read-only, auto-calculated -->
-      <td>
-        <input type="text" name="subtotal[]" class="form-control subtotal" readonly>
-      </td>
-
-      <!-- Remove row -->
-      <td>
-        <button type="button" class="btn btn-danger remove_row">×</button>
-      </td>
-    </tr>
-  </tbody>
-</table>
-</div>
-
-<div class="text-end my-2">
-  <button type="button" class="btn btn-sm btn-secondary" id="add_product">+ Add Product</button>
-</div>
-
-<!-- Margin & Discount -->
-<div class="row">
-  <div class="col-lg-3">
-    <div class="form-group">
-      <label>Margin %</label>
-      <input type="number" name="margin" id="margin" class="form-control" step="0.01" value="0">
-    </div>
-  </div>
-  <div class="col-lg-3">
-    <div class="form-group">
-      <label>Discount %</label>
-      <input type="number" name="discount" id="discount" class="form-control" step="0.01" value="0">
-    </div>
-  </div>
-</div>
-
-<!-- Follow-up -->
-<div class="row">
-  <div class="col-lg-3">
-    <div class="form-group">
-      <label>Follow-up Date</label>
-      <input type="date" name="followup_date" class="form-control">
-    </div>
-  </div>
-  <div class="col-lg-3">
-    <div class="form-group">
-      <label>Follow-up Method</label>
-      <select name="method" class="form-control">
-        <option value="call">Call</option>
-        <option value="email">Email</option>
-        <option value="message">Message</option>
-      </select>
-    </div>
-  </div>
-  <div class="col-lg-6">
-    <div class="form-group">
-      <label>Follow-up Notes</label>
-      <input type="text" name="notes" class="form-control">
-    </div>
-  </div>
-</div>
-
-<!-- Order summary -->
-<div class="row">
-  <div class="col-lg-12">
-    <div class="total-order">
-      <ul>
-        <li>
-          <h4>Items Subtotal</h4>
-          <h5>$ <span id="itemsSubtotal">0.00</span></h5>
-        </li>
-        <li>
-          <h4>Margin</h4>
-          <h5>$ <span id="marginAmt">0.00</span></h5>
-        </li>
-        <li>
-          <h4>Discount</h4>
-          <h5>$ <span id="discountAmt">0.00</span></h5>
-        </li>
-        <li class="total">
-          <h4>Grand Total</h4>
-          <h5>$ <span id="grandTotalAmt">0.00</span></h5>
-        </li>
-      </ul>
-    </div>
-  </div>
-</div>
-
-<input type="hidden" name="grand_total" id="grand_total_input">
-
-<div class="text-end mt-3">
-  <button type="submit" name="save_draft" class="btn btn-warning">Save as Draft</button>
-  <button type="submit" name="save_final" class="btn btn-success" id="finalizeBtn">Save & Finalize</button>
-</div>
-
-</form>
-</div>
-</div>
 </div>
 </div>
 </div>
 
 
-<script src="../../public/assets/js/jquery-3.6.0.min.js"></script>
-
-<script src="../../public/assets/js/feather.min.js"></script>
-
-<script src="../../public/assets/js/jquery.slimscroll.min.js"></script>
-
-<script src="../../public/assets/js/jquery.dataTables.min.js"></script>
-<script src="../../public/assets/js/dataTables.bootstrap4.min.js"></script>
-
-<script src="../../public/assets/js/bootstrap.bundle.min.js"></script>
-
-<script src="../../public/assets/plugins/select2/js/select2.min.js"></script>
-
-<script src="../../public/assets/js/moment.min.js"></script>
-<script src="../../public/assets/js/bootstrap-datetimepicker.min.js"></script>
-
-<script src="../../public/assets/plugins/sweetalert/sweetalert2.all.min.js"></script>
-<script src="../../public/assets/plugins/sweetalert/sweetalerts.min.js"></script>
-
-<script src="../../public/assets/js/script.js"></script>
+<?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
 <script>
 // ---- Product selected: fetch base price, calculation mode, and stock together ----
 $(document).on('change', '.product_select', function () {
@@ -505,7 +413,7 @@ $(document).on('change', '.product_select', function () {
     return;
   }
 
-  $.getJSON('get_price.php', { product_id: productId }, function (data) {
+  $.getJSON('/api/get_price.php', { product_id: productId }, function (data) {
     // Expected response: { rate: "123.00", calculation_mode: "Per Piece", stock: 45 }
     const basePrice = parseFloat(data.rate) || 0;
     const stock = parseFloat(data.stock) || 0;
@@ -624,7 +532,7 @@ $(document).ready(function() {
         
         if (customerId) {
             $.ajax({
-                url: 'get_customer.php',
+                url: '/api/get_customer.php',
                 type: 'GET',
                 data: { id: customerId },
                 dataType: 'json',
@@ -666,9 +574,6 @@ $(document).ready(function() {
     }
 });
 </script>
-<script src="../../public/assets/js/bootstrap.bundle.min.js"></script>
-
-
 
 </body>
 </html>

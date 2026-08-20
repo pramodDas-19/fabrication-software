@@ -15,7 +15,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 <style>
     .warehouse-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
         gap: 20px;
         margin-top: 20px;
     }
@@ -25,6 +25,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
         border-radius: 12px;
         border: 2px solid #e9ecef;
         overflow: hidden;
+        min-width: 0;
     }
 
     .warehouse-section-header {
@@ -48,19 +49,26 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
     .location-grid {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
+    }
+
+    /* Odd one out (e.g. a row of 3) drops to its own line below the pair,
+       spanning both columns instead of leaving a gap next to it. */
+    .location-cell:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
     }
 
     .location-cell {
         background: white;
         border: 2px solid #dee2e6;
         border-radius: 8px;
-        padding: 16px;
+        padding: 34px 16px 16px;
         text-align: center;
         cursor: pointer;
         transition: all 0.2s ease;
         position: relative;
+        min-width: 0;
     }
 
     .location-cell:hover {
@@ -115,38 +123,57 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     .location-items {
         font-size: 12px;
         color: #666;
+        overflow-wrap: break-word;
+        word-break: break-word;
     }
 
     .location-actions {
         position: absolute;
-        top: 8px;
-        right: 8px;
+        top: 6px;
+        right: 6px;
         display: none;
         gap: 4px;
+        opacity: 0;
+        transform: translateY(-4px);
+        transition: opacity 0.15s ease, transform 0.15s ease;
     }
 
     .location-cell:hover .location-actions {
         display: flex;
+        opacity: 1;
+        transform: translateY(0);
     }
 
     .location-action-btn {
-        width: 24px;
-        height: 24px;
-        border-radius: 4px;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
         border: none;
-        background: rgba(0,0,0,0.1);
-        color: #666;
+        background: #ffffff;
+        color: #6c757d;
         cursor: pointer;
         display: flex;
         align-items: center;
         justify-content: center;
         font-size: 12px;
-        transition: all 0.2s ease;
+        line-height: 1;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+        transition: all 0.15s ease;
     }
 
     .location-action-btn:hover {
+        transform: translateY(-1px) scale(1.08);
+        box-shadow: 0 3px 8px rgba(0,0,0,0.25);
+    }
+
+    .location-action-btn.edit:hover {
         background: #1E5AA8;
-        color: white;
+        color: #fff;
+    }
+
+    .location-action-btn.delete:hover {
+        background: #e74c3c;
+        color: #fff;
     }
 
     .legend {
@@ -340,7 +367,8 @@ if ($allLocsQuery) {
                             ?>
                             <div class="location-cell <?= $lStatus ?>" onclick="viewLocationDetails('<?= $lCode ?>')">
                                 <div class="location-actions">
-                                    <button class="location-action-btn" onclick="event.stopPropagation(); editLocation('<?= $lCode ?>')">✎</button>
+                                    <button class="location-action-btn edit" title="Edit location" onclick="event.stopPropagation(); editLocation('<?= $lCode ?>')">✎</button>
+                                    <button class="location-action-btn delete" title="Delete location" onclick="event.stopPropagation(); deleteLocation('<?= $lCode ?>')">🗑</button>
                                 </div>
                                 <div class="location-code"><?= $lCode ?></div>
                                 <div class="location-status"><?= ucfirst($lStatus) ?></div>
@@ -370,12 +398,12 @@ if ($allLocsQuery) {
                 <form id="addLocationForm">
                     <div class="form-group">
                         <label>Row <span class="text-danger">*</span></label>
-                        <select name="row" class="form-control" required>
+                        <select name="row_name" class="form-control" required>
                             <option value="">Select Row</option>
-                            <option value="A">Row A - Steel Pipes</option>
-                            <option value="B">Row B - Fasteners</option>
-                            <option value="C">Row C - Plates/Sheets</option>
-                            <option value="D">Row D - Structural Steel</option>
+                            <option value="Row A - Steel Pipes">Row A - Steel Pipes</option>
+                            <option value="Row B - Fasteners">Row B - Fasteners</option>
+                            <option value="Row C - Plates/Sheets">Row C - Plates/Sheets</option>
+                            <option value="Row D - Angles & Channels">Row D - Angles &amp; Channels</option>
                         </select>
                     </div>
                     <div class="form-group mt-3">
@@ -548,6 +576,22 @@ function saveLocation() {
         }
     }, 'json').fail(function() {
         alert('Failed to save location.');
+    });
+}
+
+function deleteLocation(locationCode) {
+    if (!confirm('Are you sure you want to delete location ' + locationCode + '?')) {
+        return;
+    }
+    $.post('/api/delete_location.php', { location_code: locationCode }, function(res) {
+        if (res.status === 'success') {
+            alert(res.message);
+            location.reload();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to delete location.');
     });
 }
 

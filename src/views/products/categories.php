@@ -240,97 +240,72 @@ $(document).ready(function() {
     loadCategories();
 });
 
-function loadCategories() {
-    // For frontend demo, show static data
-    // In production, this would be an AJAX call to fetch categories from backend
-    const categories = [
-        {
-            id: 1,
-            name: 'Structural Steel',
-            description: 'Steel beams, channels, angles, and structural sections',
-            subcategories: [
-                { id: 11, name: 'Channels', description: 'C-channels and U-channels' },
-                { id: 12, name: 'Angles', description: 'Equal and unequal angles' },
-                { id: 13, name: 'Beams', description: 'I-beams and H-beams' }
-            ]
-        },
-        {
-            id: 2,
-            name: 'Pipes & Tubes',
-            description: 'Steel pipes, tubes, and hollow sections',
-            subcategories: [
-                { id: 21, name: 'Mild Steel Pipes', description: 'MS pipes for general purpose' },
-                { id: 22, name: 'Seamless Pipes', description: 'High-pressure seamless pipes' },
-                { id: 23, name: 'Hollow Sections', description: 'Square and rectangular hollow sections' }
-            ]
-        },
-        {
-            id: 3,
-            name: 'Fasteners',
-            description: 'Bolts, nuts, screws, and other fastening hardware',
-            subcategories: [
-                { id: 31, name: 'Bolts', description: 'Hex bolts, carriage bolts, etc.' },
-                { id: 32, name: 'Nuts', description: 'Hex nuts, lock nuts, wing nuts' },
-                { id: 33, name: 'Screws', description: 'Machine screws, self-tapping screws' }
-            ]
-        },
-        {
-            id: 4,
-            name: 'Flat Sheets',
-            description: 'Steel sheets, plates, and coils',
-            subcategories: [
-                { id: 41, name: 'Chequered Plates', description: 'Patterned steel plates' },
-                { id: 42, name: 'Galvanized Sheets', description: 'GI sheets for roofing' },
-                { id: 43, name: 'Cold Rolled Sheets', description: 'CR sheets and coils' }
-            ]
-        }
-    ];
+function escapeAttr(str) {
+    return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
 
-    let html = '';
-    categories.forEach(category => {
-        html += `
-            <div class="category-item">
-                <div class="category-name">${category.name}</div>
-                <div style="font-size: 12px; color: #666; margin: 4px 0;">${category.description}</div>
-                <div class="action-buttons">
-                    <button class="btn btn-sm btn-info" onclick="openSubcategoryModal(${category.id}, '${category.name}')">
-                        <i class="fas fa-plus"></i> Add Sub-Category
-                    </button>
-                    <button class="btn btn-sm btn-secondary" onclick="openEditCategoryModal(${category.id}, '${category.name}', '${category.description}')">
-                        <i class="fas fa-edit"></i> Edit
-                    </button>
-                    <button class="btn btn-sm btn-danger" onclick="deleteCategory(${category.id})">
-                        <i class="fas fa-trash"></i> Delete
-                    </button>
-                </div>
-                <div class="category-tree">
-        `;
-        
-        category.subcategories.forEach(sub => {
+function escapeHtml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function loadCategories() {
+    $.getJSON('/api/get_categories.php', function(res) {
+        if (res.status !== 'success') {
+            $('#categoryTree').html('<div class="alert alert-danger">' + (res.message || 'Failed to load categories.') + '</div>');
+            return;
+        }
+
+        const categories = res.data || [];
+        if (categories.length === 0) {
+            $('#categoryTree').html('<div class="alert alert-info">No categories yet. Click \'Add Category\' to create your first one.</div>');
+            return;
+        }
+
+        let html = '';
+        categories.forEach(category => {
+            let subHtml = '';
+            (category.subcategories || []).forEach(sub => {
+                subHtml += `
+                    <div class="subcategory-item">
+                        <div class="subcategory-name">${escapeHtml(sub.name)}</div>
+                        <div style="font-size: 11px; color: #666; margin: 4px 0;">${escapeHtml(sub.description)}</div>
+                        <div class="action-buttons">
+                            <button class="btn btn-sm btn-secondary" onclick="openEditSubcategoryModal(${sub.id}, '${escapeAttr(sub.name)}', '${escapeAttr(sub.description)}', '${escapeAttr(category.name)}')">
+                                <i class="fas fa-edit"></i> Edit
+                            </button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteSubcategory(${sub.id})">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+
             html += `
-                <div class="subcategory-item">
-                    <div class="subcategory-name">${sub.name}</div>
-                    <div style="font-size: 11px; color: #666; margin: 4px 0;">${sub.description}</div>
+                <div class="category-item">
+                    <div class="category-name">${escapeHtml(category.name)}</div>
+                    <div style="font-size: 12px; color: #666; margin: 4px 0;">${escapeHtml(category.description)}</div>
                     <div class="action-buttons">
-                        <button class="btn btn-sm btn-secondary" onclick="openEditSubcategoryModal(${sub.id}, '${sub.name}', '${sub.description}', '${category.name}')">
+                        <button class="btn btn-sm btn-info" onclick="openSubcategoryModal(${category.id}, '${escapeAttr(category.name)}')">
+                            <i class="fas fa-plus"></i> Add Sub-Category
+                        </button>
+                        <button class="btn btn-sm btn-secondary" onclick="openEditCategoryModal(${category.id}, '${escapeAttr(category.name)}', '${escapeAttr(category.description)}')">
                             <i class="fas fa-edit"></i> Edit
                         </button>
-                        <button class="btn btn-sm btn-danger" onclick="deleteSubcategory(${sub.id})">
+                        <button class="btn btn-sm btn-danger" onclick="deleteCategory(${category.id})">
                             <i class="fas fa-trash"></i> Delete
                         </button>
                     </div>
+                    <div class="category-tree">${subHtml}</div>
                 </div>
             `;
         });
-        
-        html += `
-                </div>
-            </div>
-        `;
-    });
 
-    $('#categoryTree').html(html);
-    feather.replace();
+        $('#categoryTree').html(html);
+        feather.replace();
+    }).fail(function() {
+        $('#categoryTree').html('<div class="alert alert-danger">Network error loading categories.</div>');
+    });
 }
 
 function openSubcategoryModal(categoryId, categoryName) {
@@ -356,55 +331,102 @@ function openEditSubcategoryModal(subcategoryId, subcategoryName, description, p
 }
 
 function saveCategory() {
-    // Frontend demo - in production, this would be an AJAX call
+    if (!$('#categoryForm')[0].reportValidity()) {
+        return;
+    }
     const formData = $('#categoryForm').serialize();
-    console.log('Saving category:', formData);
-    alert('Category saved successfully (frontend demo)');
-    $('#categoryModal').modal('hide');
-    loadCategories();
+    $.post('/api/save_category.php', formData, function(res) {
+        if (res.status === 'success') {
+            $('#categoryModal').modal('hide');
+            $('#categoryForm')[0].reset();
+            loadCategories();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to save category.');
+    });
 }
 
 function saveSubcategory() {
-    // Frontend demo - in production, this would be an AJAX call
+    if (!$('#subcategoryForm')[0].reportValidity()) {
+        return;
+    }
     const formData = $('#subcategoryForm').serialize();
-    console.log('Saving subcategory:', formData);
-    alert('Sub-Category saved successfully (frontend demo)');
-    $('#subcategoryModal').modal('hide');
-    loadCategories();
+    $.post('/api/save_subcategory.php', formData, function(res) {
+        if (res.status === 'success') {
+            $('#subcategoryModal').modal('hide');
+            loadCategories();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to save sub-category.');
+    });
 }
 
 function updateCategory() {
-    // Frontend demo - in production, this would be an AJAX call
+    if (!$('#editCategoryForm')[0].reportValidity()) {
+        return;
+    }
     const formData = $('#editCategoryForm').serialize();
-    console.log('Updating category:', formData);
-    alert('Category updated successfully (frontend demo)');
-    $('#editCategoryModal').modal('hide');
-    loadCategories();
+    $.post('/api/update_category.php', formData, function(res) {
+        if (res.status === 'success') {
+            $('#editCategoryModal').modal('hide');
+            loadCategories();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to update category.');
+    });
 }
 
 function updateSubcategory() {
-    // Frontend demo - in production, this would be an AJAX call
+    if (!$('#editSubcategoryForm')[0].reportValidity()) {
+        return;
+    }
     const formData = $('#editSubcategoryForm').serialize();
-    console.log('Updating subcategory:', formData);
-    alert('Sub-Category updated successfully (frontend demo)');
-    $('#editSubcategoryModal').modal('hide');
-    loadCategories();
+    $.post('/api/update_subcategory.php', formData, function(res) {
+        if (res.status === 'success') {
+            $('#editSubcategoryModal').modal('hide');
+            loadCategories();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to update sub-category.');
+    });
 }
 
 function deleteCategory(categoryId) {
-    if (confirm('Are you sure you want to delete this category? All sub-categories will also be deleted.')) {
-        console.log('Deleting category:', categoryId);
-        alert('Category deleted successfully (frontend demo)');
-        loadCategories();
+    if (!confirm('Are you sure you want to delete this category? All sub-categories will also be deleted.')) {
+        return;
     }
+    $.post('/api/delete_category.php', { category_id: categoryId }, function(res) {
+        if (res.status === 'success') {
+            loadCategories();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to delete category.');
+    });
 }
 
 function deleteSubcategory(subcategoryId) {
-    if (confirm('Are you sure you want to delete this sub-category?')) {
-        console.log('Deleting subcategory:', subcategoryId);
-        alert('Sub-Category deleted successfully (frontend demo)');
-        loadCategories();
+    if (!confirm('Are you sure you want to delete this sub-category?')) {
+        return;
     }
+    $.post('/api/delete_subcategory.php', { subcategory_id: subcategoryId }, function(res) {
+        if (res.status === 'success') {
+            loadCategories();
+        } else {
+            alert('Error: ' + res.message);
+        }
+    }, 'json').fail(function() {
+        alert('Failed to delete sub-category.');
+    });
 }
 </script>
 

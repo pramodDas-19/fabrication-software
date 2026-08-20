@@ -1,83 +1,132 @@
 <?php
 include __DIR__ . '/../../config/db.php';
-if (session_status() == PHP_SESSION_NONE) session_start();
-
-// Check if editing
-if (isset($_GET['id'])) {
-    $product_id = (int)$_GET['id'];
-    $query = $conn->query("SELECT * FROM products p JOIN categories c ON p.category_id = c.category_id WHERE product_id = $product_id");
-    if (!$query || $query->num_rows == 0) {
-        die("Invalid product ID.");
-    }
-    $product = $query->fetch_assoc();
+if (session_status() == PHP_SESSION_NONE) {
+    session_start();
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update'])) {
-    $product_id = (int)$_POST['product_id'];
-    $category = $conn->real_escape_string($_POST['category']);
-    $product_name = $conn->real_escape_string($_POST['product_name']);
-    $calculation_mode = $conn->real_escape_string($_POST['calculation_mode']);
-    $quantity = (int)$_POST['quantity'];
-    $weight = $conn->real_escape_string($_POST['weight']);
-    $rate = (float)$_POST['rate'];
-    $size = $conn->real_escape_string($_POST['size']);
-
-    // Category ID check or insert
-    $cat_check = $conn->query("SELECT category_id FROM categories WHERE category_name = '$category'");
-    if ($cat_check && $cat_check->num_rows > 0) {
-        $cat = $cat_check->fetch_assoc();
-        $category_id = $cat['category_id'];
-    } else {
-        $conn->query("INSERT INTO categories (category_name) VALUES ('$category')");
-        $category_id = $conn->insert_id();
-    }
-
-    // Image handling
-    if (!empty($_FILES['product_image']['name'])) {
-        $imgFile = $_FILES['product_image']['name'];
-        $target_dir = "../../public/uploads/product_images/";
-        if (!is_dir($target_dir)) mkdir($target_dir, 0777, true);
-        $target_file = $target_dir . basename($imgFile);
-        move_uploaded_file($_FILES['product_image']['tmp_name'], $target_file);
-
-        $img_query = ", image = '$imgFile'";
-    } else {
-        $img_query = "";
-    }
-
-    // Update query
-    $sql = "UPDATE products SET 
-                category_id = $category_id, 
-                product_name = '$product_name',
-                calculation_mode = '$calculation_mode',
-                quantity = $quantity,
-                weight = '$weight',
-                size = '$size',
-                rate = $rate
-                $img_query
-            WHERE product_id = $product_id";
-
-    if ($conn->query($sql)) {
-        echo "<script>alert('Product updated successfully.'); window.location.href='categorylist.php';</script>";
-    } else {
-        echo "<script>alert('Error: " . $conn->error() . "');</script>";
-    }
+if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
+    echo "Unauthorized access.";
+    exit;
 }
+
+$product_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+$product = null;
+if ($product_id > 0) {
+    $result = $conn->query("SELECT * FROM products WHERE product_id = $product_id");
+    $product = $result ? $result->fetch_assoc() : null;
+}
+
+if (!$product) {
+    echo "Invalid product ID.";
+    exit;
+}
+
+// Normalize legacy calculation_mode values (from older add-product forms) to the current codes
+function normalizeCalcMode($mode) {
+    $map = [
+        'Per Piece' => 'per_piece',
+        'By Running Foot' => 'per_foot',
+        'By Running Meter' => 'per_meter'
+    ];
+    if (isset($map[$mode])) return $map[$mode];
+    if (in_array($mode, ['per_piece', 'per_meter', 'per_foot'], true)) return $mode;
+    return '';
+}
+
+$currentCalcMode = normalizeCalcMode($product['calculation_mode'] ?? '');
+$existingImage = $product['image'] ?? '';
+$imageExists = !empty($existingImage) && file_exists(__DIR__ . '/../../../public/uploads/product_images/' . $existingImage);
 ?>
-
-
 <!DOCTYPE html>
 <html lang="en">
-<head>
-    <?php include __DIR__ . '/../partials/head.php'; ?>
-    <style>
-        .quantity-selector input {
-            width: 60px;
-        }
-    </style>
-</head>
+<?php include __DIR__ . '/../partials/head.php'; ?>
+<link rel="stylesheet" href="<?= $assets_path ?>css/custom.css">
+<style>
+    .form-section {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+        border: 1px solid #e9ecef;
+    }
+    .form-section-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #1a5276;
+        margin-bottom: 16px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #5dade2;
+    }
+    .required-field {
+        color: #e74c3c;
+    }
+    .measurement-method-card {
+        border: 2px solid #e9ecef;
+        border-radius: 8px;
+        padding: 16px;
+        margin-bottom: 12px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+    .measurement-method-card:hover {
+        border-color: #5dade2;
+        background: #ebf5fb;
+    }
+    .measurement-method-card.selected {
+        border-color: #1a5276;
+        background: #ebf5fb;
+        box-shadow: 0 0 0 3px rgba(26, 82, 118, 0.1);
+    }
+    .measurement-method-title {
+        font-weight: 600;
+        color: #1a5276;
+        margin-bottom: 4px;
+    }
+    .measurement-method-desc {
+        font-size: 12px;
+        color: #666;
+    }
+    .image-upload-area {
+        border: 2px dashed #dee2e6;
+        border-radius: 8px;
+        padding: 30px;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+    .image-upload-area:hover {
+        border-color: #5dade2;
+        background: #ebf5fb;
+    }
+    .btn-submit {
+        background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%);
+        color: white;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 8px;
+        font-weight: 600;
+        transition: all 0.2s ease;
+    }
+    .btn-submit:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(30, 90, 168, 0.3);
+    }
+    .btn-cancel {
+        background: #fff;
+        color: #666;
+        border: 1px solid #dee2e6;
+        padding: 12px 24px;
+        border-radius: 8px;
+        font-weight: 600;
+        transition: all 0.2s ease;
+    }
+    .btn-cancel:hover {
+        background: #f8f9fa;
+        border-color: #adb5bd;
+    }
+</style>
 <body>
-<div id="global-loader"><div class="whirly-loader"> </div></div>
+<div id="global-loader"><div class="whirly-loader"></div></div>
 
 <div class="main-wrapper">
 <?php include __DIR__ . '/../partials/header.php'; ?>
@@ -87,150 +136,406 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update'])) {
 <div class="content">
 <div class="page-header">
     <div class="page-title">
-        <h4>Add Product</h4>
-        <h6>Create new product entry</h6>
+        <h4>Edit Product</h4>
+        <h6>Update product profile</h6>
     </div>
 </div>
 
 <div class="card">
-<div class="card-body">
-<form method="post" enctype="multipart/form-data">
-<div class="row">
+    <div class="card-body">
+        <form id="productForm" method="post" enctype="multipart/form-data">
+            <input type="hidden" name="product_id" value="<?= (int)$product['product_id'] ?>">
 
-    <div class="col-lg-4 col-sm-6 col-12">
-        <div class="form-group">
-            <label>Category</label>
-            <select name="category" class="form-control select2" id="category_select" required>
-                <option value="<?= $product['category_name'] ?>" selected><?= $product['category_name'] ?></option>
-                <?php
-                  $res = $conn->query("SELECT category_name FROM categories ORDER BY category_name ASC");
-                  while ($row = $res ? $res->fetch_assoc() : null) {
-                    $selected = ($row['category_name'] === $product['category_name']) ? "selected" : "";
-                    echo "<option value='{$row['category_name']}' $selected>{$row['category_name']}</option>";
-                  }
-                ?>
-              </select>
+            <!-- Basic Information -->
+            <div class="form-section">
+                <div class="form-section-title">Basic Information</div>
+                <div class="row">
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Category <span class="required-field">*</span></label>
+                            <select name="category_id" id="category_select" class="form-control select2" required>
+                                <option value="">Select Category</option>
+                            </select>
+                        </div>
+                    </div>
 
-         </div>
-    </div>
-<input type="hidden" name="product_id" value="<?= $product['product_id'] ?>">
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Sub-Category</label>
+                            <select name="subcategory_id" id="subcategory_select" class="form-control select2">
+                                <option value="">Select Sub-Category</option>
+                            </select>
+                        </div>
+                    </div>
 
-    <div class="col-lg-4 col-sm-6 col-12">
-        <div class="form-group">
-            <label>Product Name</label>
-            <input type="text" name="product_name" class="form-control"  value="<?= $product['product_name'] ?>" required>
-        </div>
-    </div>
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Product Name <span class="required-field">*</span></label>
+                            <input type="text" name="product_name" class="form-control" required placeholder="e.g., MS Channel 100x50mm" value="<?= htmlspecialchars($product['product_name'] ?? '') ?>">
+                        </div>
+                    </div>
 
-    <div class="col-lg-4 col-sm-6 col-12">
-        <div class="form-group">
-            <label>Mode of Calculation</label>
-            <select name="calculation_mode" class="form-control select2" required>
-    <option value="Per Piece" <?= $product['calculation_mode'] === 'Per Piece' ? 'selected' : '' ?>>Per Piece</option>
-    <option value="By Running Foot" <?= $product['calculation_mode'] === 'By Running Foot' ? 'selected' : '' ?>>By Running Foot</option>
-    <option value="By Running Meter" <?= $product['calculation_mode'] === 'By Running Meter' ? 'selected' : '' ?>>By Running Meter</option>
-    <option value="By Weight" <?= $product['calculation_mode'] === 'By Weight' ? 'selected' : '' ?>>By Weight</option>
-  </select>
-        </div>
-    </div>
+                    <div class="col-lg-6 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Brand</label>
+                            <input type="text" name="brand" class="form-control" placeholder="e.g., Tata Steel, JSW" value="<?= htmlspecialchars($product['brand_name'] ?? '') ?>">
+                        </div>
+                    </div>
 
-  
-
-    <div class="col-lg-6 col-sm-6 col-12">
-        <div class="form-group">
-            <label>Quantity</label>
-            <div class="input-group quantity-selector">
-                <button type="button" class="btn btn-outline-secondary btn-minus">−</button>
-                <input type="text" name="quantity" class="form-control text-center" value="<?= $product['quantity'] ?>">
-                <button type="button" class="btn btn-outline-secondary btn-plus">+</button>
+                    <div class="col-lg-6 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Quality / Grade</label>
+                            <input type="text" name="quality_grade" class="form-control" placeholder="e.g., Grade A, Mild Steel, IS 2062" value="<?= htmlspecialchars($product['quality_grade'] ?? '') ?>">
+                        </div>
+                    </div>
+                </div>
             </div>
-        </div>
+
+            <!-- Measurement Method -->
+            <div class="form-section">
+                <div class="form-section-title">Measurement Method</div>
+                <div class="row">
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="measurement-method-card<?= $currentCalcMode === 'per_piece' ? ' selected' : '' ?>" onclick="selectMeasurementMethod('per_piece', this)">
+                            <div class="measurement-method-title">Per Piece</div>
+                            <div class="measurement-method-desc">Individual units (nuts, bolts, sheets)</div>
+                            <input type="radio" name="measurement_method" value="per_piece" style="display: none;" <?= $currentCalcMode === 'per_piece' ? 'checked' : '' ?>>
+                        </div>
+                    </div>
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="measurement-method-card<?= $currentCalcMode === 'per_meter' ? ' selected' : '' ?>" onclick="selectMeasurementMethod('per_meter', this)">
+                            <div class="measurement-method-title">Per Running Meter</div>
+                            <div class="measurement-method-desc">Length-based (pipes, channels, angles)</div>
+                            <input type="radio" name="measurement_method" value="per_meter" style="display: none;" <?= $currentCalcMode === 'per_meter' ? 'checked' : '' ?>>
+                        </div>
+                    </div>
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="measurement-method-card<?= $currentCalcMode === 'per_foot' ? ' selected' : '' ?>" onclick="selectMeasurementMethod('per_foot', this)">
+                            <div class="measurement-method-title">Per Running Feet</div>
+                            <div class="measurement-method-desc">Custom length materials</div>
+                            <input type="radio" name="measurement_method" value="per_foot" style="display: none;" <?= $currentCalcMode === 'per_foot' ? 'checked' : '' ?>>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Specifications -->
+            <div class="form-section">
+                <div class="form-section-title">Specifications</div>
+                <div class="row">
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Product Size <span class="required-field">*</span></label>
+                            <input type="text" name="size" class="form-control" required placeholder="e.g., 100x50mm, 6.0 Meters" value="<?= htmlspecialchars($product['size'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Standard Size</label>
+                            <input type="text" name="standard_size" class="form-control" placeholder="e.g., 6.0 Meters, 18 Feet" value="<?= htmlspecialchars($product['standard_size'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Weight per Piece (kg)</label>
+                            <input type="number" step="0.01" name="weight_per_piece" class="form-control" placeholder="e.g., 57.0" value="<?= htmlspecialchars($product['weight'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Specifications</label>
+                            <textarea name="specifications" class="form-control" rows="2" placeholder="e.g., IS 2062 Grade E250, ASTM standards"><?= htmlspecialchars($product['specifications'] ?? '') ?></textarea>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Colour</label>
+                            <input type="text" name="colour" class="form-control" placeholder="e.g., Galvanized, Black, Red" value="<?= htmlspecialchars($product['colour'] ?? '') ?>">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pricing -->
+            <div class="form-section">
+                <div class="form-section-title">Pricing</div>
+                <div class="row">
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Base Price <span class="required-field">*</span></label>
+                            <input type="number" step="0.01" name="base_price" class="form-control" required placeholder="₹" value="<?= htmlspecialchars($product['base_price'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Selling Price <span class="required-field">*</span></label>
+                            <input type="number" step="0.01" name="selling_price" class="form-control" required placeholder="₹" value="<?= htmlspecialchars($product['rate'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Price Unit</label>
+                            <?php $priceUnit = $product['price_unit'] ?? 'per_piece'; ?>
+                            <select name="price_unit" class="form-control">
+                                <option value="per_piece" <?= $priceUnit === 'per_piece' ? 'selected' : '' ?>>Per Piece</option>
+                                <option value="per_kg" <?= $priceUnit === 'per_kg' ? 'selected' : '' ?>>Per Kg</option>
+                                <option value="per_meter" <?= $priceUnit === 'per_meter' ? 'selected' : '' ?>>Per Meter</option>
+                                <option value="per_foot" <?= $priceUnit === 'per_foot' ? 'selected' : '' ?>>Per Foot</option>
+                                <option value="per_ton" <?= $priceUnit === 'per_ton' ? 'selected' : '' ?>>Per Ton</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Instructions -->
+            <div class="form-section">
+                <div class="form-section-title">Instructions</div>
+                <div class="row">
+                    <div class="col-lg-12">
+                        <div class="form-group">
+                            <label>Description</label>
+                            <textarea name="description" class="form-control" rows="3" placeholder="General notes, application tips, or instructions"><?= htmlspecialchars($product['description'] ?? '') ?></textarea>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-12">
+                        <div class="form-group">
+                            <label>Ordering Instructions</label>
+                            <textarea name="ordering_instructions" class="form-control" rows="2" placeholder="e.g., Must order in bundles of 5, Minimum order quantity: 100 pieces"><?= htmlspecialchars($product['ordering_instructions'] ?? '') ?></textarea>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-12">
+                        <div class="form-group">
+                            <label>Delivery Instructions</label>
+                            <textarea name="delivery_instructions" class="form-control" rows="2" placeholder="e.g., Requires crane unloading, Fragile threads, Keep dry"><?= htmlspecialchars($product['delivery_instructions'] ?? '') ?></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Warehouse Location -->
+            <div class="form-section">
+                <div class="form-section-title">Warehouse Location</div>
+                <div class="row">
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Storage Location <span class="required-field">*</span></label>
+                            <select name="storage_location" id="storage_location_select" class="form-control" required>
+                                <option value="">Select Location</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Zone/Area</label>
+                            <input type="text" name="zone" class="form-control" placeholder="e.g., Steel Yard East" value="<?= htmlspecialchars($product['zone'] ?? '') ?>">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Product Images -->
+            <div class="form-section">
+                <div class="form-section-title">Product Images</div>
+                <div class="row">
+                    <div class="col-lg-12">
+                        <div class="form-group">
+                            <label>Primary Image</label>
+                            <div class="image-upload-area" onclick="document.getElementById('product_image').click()">
+                                <input type="file" name="product_image" id="product_image" accept="image/*" style="display: none;" onchange="previewImage(this)">
+                                <div id="imagePreview">
+                                    <?php if ($imageExists): ?>
+                                        <img src="<?= str_replace('assets/', 'uploads/', $assets_path) . 'product_images/' . rawurlencode($existingImage) ?>" alt="Current image" style="max-width: 200px; max-height: 200px; border-radius: 8px;">
+                                        <p style="margin-top: 8px; color: #666; font-size: 12px;">Click to change image</p>
+                                    <?php else: ?>
+                                        <img src="<?= $assets_path ?>img/icons/upload.svg" alt="upload" style="width: 48px; margin-bottom: 12px;">
+                                        <h4>Drag and drop or click to upload</h4>
+                                        <p style="color: #999; font-size: 12px;">Supports: JPG, PNG, GIF (Max 5MB)</p>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Form Actions -->
+            <div class="row">
+                <div class="col-lg-12">
+                    <div class="form-group" style="text-align: right; margin-top: 20px;">
+                        <button type="submit" name="update" class="btn btn-submit me-2">Update Product</button>
+                        <a href="productlist.php" class="btn btn-cancel">Cancel</a>
+                    </div>
+                </div>
+            </div>
+
+        </form>
     </div>
-
-    <div class="col-lg-6 col-sm-6 col-12">
-        <div class="form-group">
-            <label>Weight</label>
-            <input type="text" name="weight" class="form-control" value="<?= $product['weight'] ?>">
-        </div>
-    </div>
-    
-    <div class="col-lg-6 col-sm-6 col-12">
-      <div class="form-group">
-        <label>Size</label>
-        <input type="text" name="size" class="form-control" value="<?= $product['size'] ?>">
-      </div>
-    </div>
-
-
-    <div class="col-lg-6 col-sm-6 col-12">
-        <div class="form-group">
-            <label>Rate</label>
-            <input type="text" name="rate" class="form-control" value="<?= $product['rate'] ?>">
-        </div>
-    </div>
-
-    <div class="col-lg-12">
-        <div class="form-group">
- <label>Change Product Image (optional)</label>
-  <input type="file" name="product_image">
-  <br>
-  <img src="../../public/uploads/product_images/<?= $product['image'] ?>" width="100">
-        </div>
-    </div>
-
-</div>
-
-<div class="col-lg-12">
-    <button type="submit" name="update" class="btn btn-primary">Update</button>
-<a href="categorylist.php" class="btn btn-secondary">Cancel</a>
-</div>
-
-</form>
-</div>
 </div>
 
 </div>
 </div>
 </div>
 
-<script src="../../../public/assets/js/jquery-3.6.0.min.js"></script>
-<script src="../../../public/assets/js/bootstrap.bundle.min.js"></script>
-<script src="../../../public/assets/js/feather.min.js"></script>
-<script src="../../../public/assets/js/jquery.slimscroll.min.js"></script>
-<script src="../../../public/assets/js/dataTables.bootstrap4.min.js"></script>
-<script src="../../../public/assets/plugins/select2/js/select2.min.js"></script>
-<script src="../../../public/assets/plugins/sweetalert/sweetalert2.all.min.js"></script>
-<script src="../../../public/assets/js/script.js"></script>
+<script src="<?= $assets_path ?>js/jquery-3.6.0.min.js"></script>
+<script src="<?= $assets_path ?>js/bootstrap.bundle.min.js"></script>
+<script src="<?= $assets_path ?>js/feather.min.js"></script>
+<script src="<?= $assets_path ?>js/jquery.slimscroll.min.js"></script>
+<script src="<?= $assets_path ?>plugins/select2/js/select2.min.js"></script>
+<script src="<?= $assets_path ?>js/script.js"></script>
+
 <script>
-    $(document).ready(function() {
-  $('#category_select').select2({
-    tags: true,
-    placeholder: "Select or type a category",
-    allowClear: true,
-    width: '100%'
-  });
-});
+let categoriesData = [];
+const currentCategoryId = <?= (int)($product['category_id'] ?? 0) ?>;
+const currentSubcategoryId = <?= (int)($product['subcategory_id'] ?? 0) ?>;
+const currentLocationCode = <?= json_encode($product['location_code'] ?? '') ?>;
 
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('.quantity-selector').forEach(function (group) {
-        const input = group.querySelector('input');
-        const btnMinus = group.querySelector('.btn-minus');
-        const btnPlus = group.querySelector('.btn-plus');
+function escapeAttr(str) {
+    return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
 
-        btnMinus.addEventListener('click', function () {
-            let value = parseInt(input.value) || 0;
-            if (value > 0) input.value = value - 1;
+function escapeHtml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function loadCategoryOptions() {
+    $.getJSON('/api/get_categories.php', function(res) {
+        if (res.status !== 'success') {
+            return;
+        }
+        categoriesData = res.data || [];
+        const catSelect = $('#category_select');
+        catSelect.empty().append('<option value="">Select Category</option>');
+        categoriesData.forEach(cat => {
+            catSelect.append(`<option value="${cat.id}">${escapeHtml(cat.name)}</option>`);
         });
 
-        btnPlus.addEventListener('click', function () {
-            let value = parseInt(input.value) || 0;
-            input.value = value + 1;
+        if (currentCategoryId) {
+            catSelect.val(String(currentCategoryId));
+        }
+        catSelect.trigger('change.select2');
+        populateSubcategoryOptions(currentCategoryId, currentSubcategoryId);
+    });
+}
+
+function populateSubcategoryOptions(categoryId, selectedSubcategoryId) {
+    const subcatSelect = $('#subcategory_select');
+    subcatSelect.empty().append('<option value="">Select Sub-Category</option>');
+
+    const category = categoriesData.find(cat => String(cat.id) === String(categoryId));
+    if (category) {
+        (category.subcategories || []).forEach(sub => {
+            subcatSelect.append(`<option value="${sub.id}">${escapeHtml(sub.name)}</option>`);
+        });
+    }
+    if (selectedSubcategoryId) {
+        subcatSelect.val(String(selectedSubcategoryId));
+    }
+    subcatSelect.trigger('change.select2');
+}
+
+function loadLocationOptions() {
+    $.getJSON('/api/get_locations.php', function(res) {
+        if (res.status !== 'success') {
+            return;
+        }
+        const locSelect = $('#storage_location_select');
+        locSelect.empty().append('<option value="">Select Location</option>');
+        (res.data || []).forEach(loc => {
+            const label = (loc.row_name ? loc.row_name + ' - ' : '') + loc.location_code;
+            locSelect.append(`<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`);
+        });
+        if (currentLocationCode) {
+            locSelect.val(currentLocationCode);
+        }
+    });
+}
+
+$(document).ready(function() {
+    $('.select2').select2({
+        placeholder: "Select an option",
+        allowClear: true,
+        width: '100%'
+    });
+
+    loadCategoryOptions();
+    loadLocationOptions();
+
+    // Load subcategories when the user changes category
+    $('#category_select').on('change', function() {
+        populateSubcategoryOptions($(this).val(), null);
+    });
+
+    // Form submission
+    $('#productForm').on('submit', function(e) {
+        e.preventDefault();
+
+        // Validate measurement method selection
+        const measurementMethod = $('input[name="measurement_method"]:checked').val();
+        if (!measurementMethod) {
+            alert('Please select a measurement method');
+            return false;
+        }
+
+        const formData = new FormData(this);
+        const submitBtn = $(this).find('button[type="submit"]');
+        submitBtn.prop('disabled', true);
+
+        $.ajax({
+            url: '/api/update_full_product.php',
+            type: 'POST',
+            data: formData,
+            processData: false,
+            contentType: false,
+            dataType: 'json'
+        }).done(function(res) {
+            if (res.status === 'success') {
+                window.location.href = 'productlist.php';
+            } else {
+                alert('Error: ' + res.message);
+                submitBtn.prop('disabled', false);
+            }
+        }).fail(function() {
+            alert('Failed to update product.');
+            submitBtn.prop('disabled', false);
         });
     });
 });
+
+function selectMeasurementMethod(method, element) {
+    // Remove selected class from all cards
+    $('.measurement-method-card').removeClass('selected');
+
+    // Add selected class to clicked card
+    $(element).addClass('selected');
+
+    // Check the radio button
+    $(element).find('input[type="radio"]').prop('checked', true);
+}
+
+function previewImage(input) {
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            $('#imagePreview').html(`
+                <img src="${e.target.result}" alt="Preview" style="max-width: 200px; max-height: 200px; border-radius: 8px;">
+                <p style="margin-top: 8px; color: #666; font-size: 12px;">Click to change image</p>
+            `);
+        }
+        reader.readAsDataURL(input.files[0]);
+    }
+}
 </script>
 
+<?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
 </body>
 </html>

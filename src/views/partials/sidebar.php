@@ -512,33 +512,6 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
     <!-- Sales Role Menu -->
     <?php if ($role === 'sales') { ?>
 
-    <!-- Purchase Invoice -->
-    <div class="sidebar-section">
-      <div class="sidebar-menu <?php echo $purchaseOpen ? 'open' : ''; ?>">
-        <button type="button" class="sidebar-menu-btn">
-          <div class="sidebar-menu-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-              <path d="M7 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>
-              <path d="M16 8h5v11a1 1 0 0 1-1 1H16z"/>
-              <path d="M16 12h5"/>
-            </svg>
-            <span>Purchases</span>
-          </div>
-          <span class="sidebar-arrow">&#9656;</span>
-        </button>
-        <div class="sidebar-submenu">
-          <a href="<?= $view_path ?>inventory/addinventory.php"
-             class="sidebar-link <?php echo lg_active('addinventory.php', $current); ?>">
-            Add Purchase Invoice
-          </a>
-          <a href="<?= $view_path ?>inventory/inventory.php"
-             class="sidebar-link <?php echo lg_active('inventory.php', $current); ?>">
-            Purchase Invoice
-          </a>
-        </div>
-      </div>
-    </div>
-
     <!-- Quotation -->
     <div class="sidebar-section">
       <div class="sidebar-menu <?php echo $quoteOpen ? 'open' : ''; ?>">
@@ -575,6 +548,39 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
         </svg>
         <span>Follow-ups</span>
       </a>
+    </div>
+
+    <?php } ?>
+
+    <!-- Inventory Manager Menu -->
+    <?php if ($role === 'inventory_manager') { ?>
+
+    <!-- Purchases -->
+    <div class="sidebar-section">
+      <div class="sidebar-menu <?php echo $purchaseOpen ? 'open' : ''; ?>">
+        <button type="button" class="sidebar-menu-btn">
+          <div class="sidebar-menu-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M7 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>
+              <path d="M16 8h5v11a1 1 0 0 1-1 1H16z"/>
+              <path d="M16 12h5"/>
+            </svg>
+            <span>Purchases</span>
+          </div>
+          <span class="sidebar-arrow">&#9656;</span>
+        </button>
+
+        <div class="sidebar-submenu">
+          <a href="<?= $view_path ?>purchases/purchase_entry.php"
+             class="sidebar-link <?php echo lg_active('purchase_entry.php', $current); ?>">
+            Purchase Entry
+          </a>
+          <a href="<?= $view_path ?>inventory/inventory.php"
+             class="sidebar-link <?php echo lg_active('inventory.php', $current); ?>">
+            Purchase History
+          </a>
+        </div>
+      </div>
     </div>
 
     <?php } ?>
