@@ -560,22 +560,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                 </div>
                 <div class="form-card-body">
                     <div class="product-grid" id="categoryGrid">
-                        <div class="product-card" onclick="selectCategory(1, 'Structural Steel', this)">
-                            <h4>🏗️ Structural Steel</h4>
-                            <p>Beams, channels, angles</p>
-                        </div>
-                        <div class="product-card" onclick="selectCategory(2, 'Pipes & Tubes', this)">
-                            <h4>🔩 Pipes & Tubes</h4>
-                            <p>Steel pipes, hollow sections</p>
-                        </div>
-                        <div class="product-card" onclick="selectCategory(3, 'Fasteners', this)">
-                            <h4>⚙️ Fasteners</h4>
-                            <p>Bolts, nuts, screws</p>
-                        </div>
-                        <div class="product-card" onclick="selectCategory(4, 'Flat Sheets', this)">
-                            <h4>📄 Flat Sheets</h4>
-                            <p>Sheets, plates, coils</p>
-                        </div>
+                        <p style="grid-column: 1/-1; text-align: center; color: #999;">Loading categories…</p>
                     </div>
                     <input type="hidden" name="category_id" id="selectedCategory">
                     <input type="hidden" name="category_name" id="selectedCategoryName">
@@ -631,6 +616,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <input type="hidden" name="product_id" id="selectedProduct">
                     <input type="hidden" name="product_name" id="selectedProductName">
                     <input type="hidden" name="measurement_method" id="selectedMeasurementMethod">
+                    <input type="hidden" id="selectedProductWeight">
+                    <input type="hidden" id="selectedProductRate">
                 </div>
                 <div class="btn-group">
                     <button type="button" class="btn btn-secondary" onclick="goToStep(3)">← Back</button>
@@ -738,43 +725,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <p>Specify where this material should be stored in the warehouse</p>
                 </div>
                 <div class="form-card-body">
-                    <div class="location-grid">
-                        <div class="location-card" onclick="selectLocation('A1', 'Steel Pipes - A1', this)">
-                            <div class="location-code">A1</div>
-                            <div class="location-desc">Steel Pipes</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('A2', 'Steel Pipes - A2', this)">
-                            <div class="location-code">A2</div>
-                            <div class="location-desc">Steel Pipes</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('A3', 'Steel Pipes - A3', this)">
-                            <div class="location-code">A3</div>
-                            <div class="location-desc">Steel Pipes</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('B1', 'Fasteners - B1', this)">
-                            <div class="location-code">B1</div>
-                            <div class="location-desc">Fasteners</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('B2', 'Fasteners - B2', this)">
-                            <div class="location-code">B2</div>
-                            <div class="location-desc">Fasteners</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('B3', 'Fasteners - B3', this)">
-                            <div class="location-code">B3</div>
-                            <div class="location-desc">Fasteners</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('C1', 'Plates/Sheets - C1', this)">
-                            <div class="location-code">C1</div>
-                            <div class="location-desc">Plates/Sheets</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('C2', 'Plates/Sheets - C2', this)">
-                            <div class="location-code">C2</div>
-                            <div class="location-desc">Plates/Sheets</div>
-                        </div>
-                        <div class="location-card" onclick="selectLocation('C3', 'Plates/Sheets - C3', this)">
-                            <div class="location-code">C3</div>
-                            <div class="location-desc">Plates/Sheets</div>
-                        </div>
+                    <div class="location-grid" id="locationGrid">
+                        <p style="grid-column: 1/-1; text-align: center; color: #999;">Loading locations…</p>
                     </div>
                     <input type="hidden" name="storage_location" id="selectedLocation">
                     <input type="hidden" name="storage_location_desc" id="selectedLocationDesc">
@@ -951,45 +903,82 @@ document.addEventListener('DOMContentLoaded', function() {
     if (discount) discount.addEventListener('input', calculateNetAmount);
 });
 
-// Sample data for demo
-const subcategories = {
-    '1': [
-        {id: 11, name: 'Channels'},
-        {id: 12, name: 'Angles'},
-        {id: 13, name: 'Beams'}
-    ],
-    '2': [
-        {id: 21, name: 'Mild Steel Pipes'},
-        {id: 22, name: 'Seamless Pipes'},
-        {id: 23, name: 'Hollow Sections'}
-    ],
-    '3': [
-        {id: 31, name: 'Bolts'},
-        {id: 32, name: 'Nuts'},
-        {id: 33, name: 'Screws'}
-    ],
-    '4': [
-        {id: 41, name: 'Chequered Plates'},
-        {id: 42, name: 'Galvanized Sheets'},
-        {id: 43, name: 'Cold Rolled Sheets'}
-    ]
-};
+// Real category/product/location data, loaded from the database
+let categoriesData = [];
+let locationsLoaded = false;
 
-const products = {
-    '11': [
-        {id: 111, name: 'MS Channel 100x50mm', method: 'per_meter', size: '6.0 Meters'},
-        {id: 112, name: 'C-Channel 75x40mm', method: 'per_meter', size: '6.0 Meters'},
-        {id: 113, name: 'MS Channel 150x75mm', method: 'per_meter', size: '6.0 Meters'}
-    ],
-    '12': [
-        {id: 121, name: 'Equal Angle 50x50x5mm', method: 'per_meter', size: '6.0 Meters'},
-        {id: 122, name: 'Unequal Angle 75x50x6mm', method: 'per_meter', size: '6.0 Meters'}
-    ],
-    '21': [
-        {id: 211, name: 'MS Pipe 25mm', method: 'per_meter', size: '6.0 Meters'},
-        {id: 212, name: 'MS Pipe 50mm', method: 'per_meter', size: '6.0 Meters'}
-    ]
-};
+function escapeAttr(str) {
+    return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function escapeHtml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function loadCategories() {
+    fetch('/api/get_categories.php')
+        .then(r => r.json())
+        .then(res => {
+            categoriesData = (res.status === 'success') ? (res.data || []) : [];
+            const grid = document.getElementById('categoryGrid');
+            grid.innerHTML = '';
+            if (categoriesData.length === 0) {
+                grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No categories yet. Add one via the Categories page first.</p>';
+                return;
+            }
+            categoriesData.forEach(cat => {
+                grid.innerHTML += `
+                    <div class="product-card" onclick="selectCategory(${cat.id}, '${escapeAttr(cat.name)}', this)">
+                        <h4>${escapeHtml(cat.name)}</h4>
+                        <p>${escapeHtml(cat.description || '')}</p>
+                    </div>
+                `;
+            });
+        });
+}
+
+function loadLocations() {
+    if (locationsLoaded) return;
+    fetch('/api/get_locations.php')
+        .then(r => r.json())
+        .then(res => {
+            const grid = document.getElementById('locationGrid');
+            grid.innerHTML = '';
+            const locs = (res.status === 'success') ? (res.data || []) : [];
+            if (locs.length === 0) {
+                grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No warehouse locations configured yet.</p>';
+                return;
+            }
+            locs.forEach(loc => {
+                const desc = loc.row_name || '';
+                grid.innerHTML += `
+                    <div class="location-card" onclick="selectLocation('${escapeAttr(loc.location_code)}', '${escapeAttr(desc)} - ${escapeAttr(loc.location_code)}', this)">
+                        <div class="location-code">${escapeHtml(loc.location_code)}</div>
+                        <div class="location-desc">${escapeHtml(desc)}</div>
+                    </div>
+                `;
+            });
+            locationsLoaded = true;
+        });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadCategories();
+
+    document.getElementById('weightInput').addEventListener('input', function() {
+        this.dataset.userEdited = '1';
+        const totalWeight = parseFloat(this.value) || 0;
+        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
+        document.getElementById('weightPerUnit').value = (totalWeight / qty).toFixed(2);
+    });
+
+    document.getElementById('costInput').addEventListener('input', function() {
+        this.dataset.userEdited = '1';
+        const totalCost = parseFloat(this.value) || 0;
+        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
+        document.getElementById('costPerUnit').value = (totalCost / qty).toFixed(2);
+    });
+});
 
 function goToStep(step) {
     // Validation before moving forward
@@ -1037,7 +1026,9 @@ function validateCurrentStep() {
             }
             break;
         case 3:
-            if (!document.getElementById('selectedSubcategory').value) {
+            const catForSub = categoriesData.find(c => String(c.id) === String(document.getElementById('selectedCategory').value));
+            const hasSubcategories = catForSub && (catForSub.subcategories || []).length > 0;
+            if (hasSubcategories && !document.getElementById('selectedSubcategory').value) {
                 alert('Please select a sub-category');
                 return false;
             }
@@ -1089,40 +1080,46 @@ function updateStepDisplays() {
 
     if (currentStep === 4) {
         document.getElementById('displayCategoryName4').textContent = document.getElementById('selectedCategoryName').value;
-        document.getElementById('displaySubcategoryName4').textContent = document.getElementById('selectedSubcategoryName').value;
+        document.getElementById('displaySubcategoryName4').textContent = document.getElementById('selectedSubcategoryName').value || 'None';
+        const categoryId = document.getElementById('selectedCategory').value;
         const subcategoryId = document.getElementById('selectedSubcategory').value;
-        loadProducts(subcategoryId);
+        loadProducts(categoryId, subcategoryId);
     }
 
     if (currentStep === 5) {
         document.getElementById('displayProductName5').textContent = document.getElementById('selectedProductName').value;
         const method = document.getElementById('selectedMeasurementMethod').value;
-        const methodText = method === 'per_meter' ? 'Per Running Meter' : method === 'per_piece' ? 'Per Piece' : 'Per Running Feet';
-        document.getElementById('displayMeasurementMethod5').textContent = methodText;
-        document.getElementById('unitDisplay').value = method === 'per_meter' ? 'Meters' : method === 'per_piece' ? 'Pieces' : 'Feet';
+        document.getElementById('displayMeasurementMethod5').textContent = method || 'Not specified';
+        document.getElementById('unitDisplay').value = 'Pieces';
     }
 
     if (currentStep === 6) {
         const quantity = document.getElementById('quantityInput').value;
         document.getElementById('displayQuantity6').textContent = quantity;
-        
-        // Auto-calculate weight per unit if weight is entered
-        document.getElementById('weightInput').addEventListener('input', function() {
-            const totalWeight = parseFloat(this.value) || 0;
-            const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-            const perUnit = (totalWeight / qty).toFixed(2);
-            document.getElementById('weightPerUnit').value = perUnit;
-        });
+
+        const weightInput = document.getElementById('weightInput');
+        if (!weightInput.dataset.userEdited) {
+            const perUnit = parseFloat(document.getElementById('selectedProductWeight').value) || 0;
+            const qty = parseFloat(quantity) || 0;
+            weightInput.value = (qty * perUnit).toFixed(2);
+            document.getElementById('weightPerUnit').value = perUnit.toFixed(2);
+        }
     }
 
     if (currentStep === 7) {
-        // Auto-calculate cost per unit if cost is entered
-        document.getElementById('costInput').addEventListener('input', function() {
-            const totalCost = parseFloat(this.value) || 0;
-            const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-            const perUnit = (totalCost / qty).toFixed(2);
-            document.getElementById('costPerUnit').value = perUnit;
-        });
+        const costInput = document.getElementById('costInput');
+        if (!costInput.dataset.userEdited) {
+            const rate = parseFloat(document.getElementById('selectedProductRate').value) || 0;
+            const qty = parseFloat(document.getElementById('quantityInput').value) || 0;
+            costInput.value = (rate * qty).toFixed(2);
+        }
+        const totalCost = parseFloat(costInput.value) || 0;
+        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
+        document.getElementById('costPerUnit').value = (totalCost / qty).toFixed(2);
+    }
+
+    if (currentStep === 8) {
+        loadLocations();
     }
 
     if (currentStep === 9) {
@@ -1135,17 +1132,27 @@ function selectCategory(id, name, element) {
     element.classList.add('selected');
     document.getElementById('selectedCategory').value = id;
     document.getElementById('selectedCategoryName').value = name;
+    document.getElementById('selectedSubcategory').value = '';
+    document.getElementById('selectedSubcategoryName').value = '';
+    document.getElementById('selectedProduct').value = '';
 }
 
 function loadSubcategories(categoryId) {
     const grid = document.getElementById('subcategoryGrid');
     grid.innerHTML = '';
-    
-    const subs = subcategories[categoryId] || [];
+
+    const category = categoriesData.find(c => String(c.id) === String(categoryId));
+    const subs = category ? (category.subcategories || []) : [];
+
+    if (subs.length === 0) {
+        grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">This category has no sub-categories. Click Next to continue.</p>';
+        return;
+    }
+
     subs.forEach(sub => {
         grid.innerHTML += `
-            <div class="product-card" onclick="selectSubcategory(${sub.id}, '${sub.name}', this)">
-                <h4>${sub.name}</h4>
+            <div class="product-card" onclick="selectSubcategory(${sub.id}, '${escapeAttr(sub.name)}', this)">
+                <h4>${escapeHtml(sub.name)}</h4>
             </div>
         `;
     });
@@ -1156,36 +1163,49 @@ function selectSubcategory(id, name, element) {
     element.classList.add('selected');
     document.getElementById('selectedSubcategory').value = id;
     document.getElementById('selectedSubcategoryName').value = name;
+    document.getElementById('selectedProduct').value = '';
 }
 
-function loadProducts(subcategoryId) {
+function loadProducts(categoryId, subcategoryId) {
     const grid = document.getElementById('productGrid');
-    grid.innerHTML = '';
-    
-    const prods = products[subcategoryId] || [];
-    if (prods.length === 0) {
-        grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No products found for this sub-category</p>';
-        return;
+    grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">Loading products…</p>';
+
+    let url = '/api/get_products_by_category.php?category_id=' + encodeURIComponent(categoryId);
+    if (subcategoryId) {
+        url += '&subcategory_id=' + encodeURIComponent(subcategoryId);
     }
-    
-    prods.forEach(prod => {
-        const methodText = prod.method === 'per_meter' ? 'Per Meter' : prod.method === 'per_piece' ? 'Per Piece' : 'Per Foot';
-        grid.innerHTML += `
-            <div class="product-card" onclick="selectProduct(${prod.id}, '${prod.name}', '${prod.method}', this)">
-                <h4>${prod.name}</h4>
-                <p>${prod.size}</p>
-                <p><strong>${methodText}</strong></p>
-            </div>
-        `;
+
+    fetch(url).then(r => r.json()).then(res => {
+        grid.innerHTML = '';
+        const prods = (res.status === 'success') ? (res.data || []) : [];
+        if (prods.length === 0) {
+            grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No products found here yet. Add one via the Add Product page first.</p>';
+            return;
+        }
+        prods.forEach(prod => {
+            grid.innerHTML += `
+                <div class="product-card" onclick="selectProduct(${prod.id}, '${escapeAttr(prod.name)}', '${escapeAttr(prod.mode)}', ${parseFloat(prod.weight) || 0}, ${parseFloat(prod.rate) || 0}, this)">
+                    <h4>${escapeHtml(prod.name)}</h4>
+                    <p>${escapeHtml(prod.size || '')}</p>
+                    <p><strong>${escapeHtml(prod.mode || 'Not specified')}</strong></p>
+                    <p>Stock: ${prod.stock}</p>
+                </div>
+            `;
+        });
     });
 }
 
-function selectProduct(id, name, method, element) {
+function selectProduct(id, name, method, perUnitValue, rate, element) {
     document.querySelectorAll('#productGrid .product-card').forEach(card => card.classList.remove('selected'));
     element.classList.add('selected');
     document.getElementById('selectedProduct').value = id;
     document.getElementById('selectedProductName').value = name;
     document.getElementById('selectedMeasurementMethod').value = method;
+    document.getElementById('selectedProductWeight').value = perUnitValue;
+    document.getElementById('selectedProductRate').value = rate;
+
+    delete document.getElementById('weightInput').dataset.userEdited;
+    delete document.getElementById('costInput').dataset.userEdited;
 }
 
 function selectLocation(code, desc, element) {
@@ -1215,7 +1235,7 @@ function updateSummary() {
     
     // Product Details
     document.getElementById('summaryCategory').textContent = document.getElementById('selectedCategoryName').value;
-    document.getElementById('summarySubcategory').textContent = document.getElementById('selectedSubcategoryName').value;
+    document.getElementById('summarySubcategory').textContent = document.getElementById('selectedSubcategoryName').value || 'None';
     document.getElementById('summaryProduct').textContent = document.getElementById('selectedProductName').value;
     document.getElementById('summaryQuantity').textContent = document.getElementById('quantityInput').value;
     document.getElementById('summaryWeight').textContent = document.getElementById('weightInput').value + ' kg';
@@ -1226,17 +1246,30 @@ function updateSummary() {
 }
 
 function savePurchaseEntry() {
-    // Frontend demo - in production, this would be an AJAX call
     const formData = new FormData(document.getElementById('purchaseForm'));
-    console.log('Saving purchase entry:', Object.fromEntries(formData));
-    
-    // Update final step display
-    document.getElementById('finalQuantity').textContent = document.getElementById('quantityInput').value + ' units';
-    document.getElementById('finalPrice').textContent = '₹' + document.getElementById('costPerUnit').value + ' per unit';
-    document.getElementById('finalLocation').textContent = document.getElementById('selectedLocationDesc').value;
-    
-    goToStep(10);
-    alert('Purchase entry saved successfully! (frontend demo)');
+    const saveBtn = document.querySelector('#step9 .btn-success');
+    if (saveBtn) saveBtn.disabled = true;
+
+    fetch('/api/save_purchase_entry.php', {
+        method: 'POST',
+        body: formData
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (res.status === 'success') {
+            document.getElementById('finalQuantity').textContent = document.getElementById('quantityInput').value + ' units';
+            document.getElementById('finalPrice').textContent = '₹' + (parseFloat(res.rate) || 0).toFixed(2) + ' per unit';
+            document.getElementById('finalLocation').textContent = document.getElementById('selectedLocationDesc').value;
+            goToStep(10);
+        } else {
+            alert('Error: ' + res.message);
+            if (saveBtn) saveBtn.disabled = false;
+        }
+    })
+    .catch(() => {
+        alert('Failed to save purchase entry.');
+        if (saveBtn) saveBtn.disabled = false;
+    });
 }
 
 function resetForm() {
@@ -1248,6 +1281,14 @@ function resetForm() {
     });
     document.getElementById('step1').classList.add('active');
     document.getElementById('step1-indicator').classList.add('active');
+
+    document.querySelectorAll('.product-card, .location-card').forEach(card => card.classList.remove('selected'));
+    document.getElementById('subcategoryGrid').innerHTML = '';
+    document.getElementById('productGrid').innerHTML = '';
+    delete document.getElementById('weightInput').dataset.userEdited;
+    delete document.getElementById('costInput').dataset.userEdited;
+    const saveBtn = document.querySelector('#step9 .btn-success');
+    if (saveBtn) saveBtn.disabled = false;
 }
 
 function generateInvoicePDF() {
