@@ -20,7 +20,7 @@ if ($code !== '') {
     if ($res && $row = $res->fetch_assoc()) {
         // Fetch products stored in this location
         $itemsRes = $conn->query("
-            SELECT p.product_name, p.calculation_mode, p.size, COALESCE(pl.quantity, p.quantity) as qty 
+            SELECT p.product_name, p.calculation_mode, COALESCE(p.standard_size, '') as size, COALESCE(pl.quantity, p.quantity) as qty 
             FROM products p
             LEFT JOIN product_locations pl ON p.product_id = pl.product_id AND pl.location_code = '$codeEsc'
             WHERE p.location_code = '$codeEsc' OR pl.location_code = '$codeEsc'

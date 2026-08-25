@@ -478,28 +478,40 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <div class="form-row">
                         <div class="form-group">
                             <label>Supplier Name <span class="required">*</span></label>
-                            <input type="text" name="supplier_name" class="form-control" required placeholder="e.g., Tata Steel Ltd">
+                            <input type="text" name="supplier_name" list="supplierSuggestions" class="form-control" required placeholder="e.g., Tata Bluescope / JSW Steel Ltd">
+                            <datalist id="supplierSuggestions">
+                                <option value="JSW Steel Ltd">
+                                <option value="Tata Bluescope Steel Ltd">
+                                <option value="EcoPro Industries">
+                                <option value="Laxmi Tube Mills">
+                                <option value="SAIL Structural Steel">
+                                <option value="National Fasteners">
+                            </datalist>
                         </div>
                         <div class="form-group">
                             <label>Invoice Number <span class="required">*</span></label>
-                            <input type="text" name="invoice_number" class="form-control" required placeholder="e.g., INV-2024-001">
+                            <div class="input-group">
+                                <input type="text" name="invoice_number" id="invoiceNumberInput" class="form-control" required value="<?= 'PINV-' . date('ymd') . '-' . rand(100, 999) ?>">
+                                <button type="button" class="btn btn-outline-secondary" onclick="generateNewInvoiceNo()" title="Generate New Invoice Number">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="form-group">
                             <label>Invoice Date <span class="required">*</span></label>
-                            <input type="date" name="invoice_date" class="form-control" required>
+                            <input type="date" name="invoice_date" class="form-control" required value="<?= date('Y-m-d') ?>">
                         </div>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
                             <label>Invoice Total Amount (₹) <span class="required">*</span></label>
-                            <input type="number" step="0.01" name="invoice_total" class="form-control" required placeholder="e.g., 150000.00">
+                            <input type="number" step="0.01" name="invoice_total" id="invoiceTotalInput" class="form-control" required placeholder="Auto-calculated from material or enter total">
                         </div>
                         <div class="form-group">
                             <label>Payment Terms</label>
                             <select name="payment_terms" class="form-control">
-                                <option value="">Select Terms</option>
+                                <option value="credit_30" selected>Credit 30 Days</option>
                                 <option value="cash">Cash</option>
-                                <option value="credit_30">Credit 30 Days</option>
                                 <option value="credit_45">Credit 45 Days</option>
                                 <option value="credit_60">Credit 60 Days</option>
                                 <option value="advance">Advance Payment</option>
@@ -507,17 +519,17 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         </div>
                         <div class="form-group">
                             <label>Due Date</label>
-                            <input type="date" name="due_date" class="form-control">
+                            <input type="date" name="due_date" class="form-control" value="<?= date('Y-m-d', strtotime('+30 days')) ?>">
                         </div>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
                             <label>GST/Tax (%)</label>
-                            <input type="number" step="0.01" name="tax_rate" class="form-control" placeholder="e.g., 18">
+                            <input type="number" step="0.01" name="tax_rate" class="form-control" value="18" placeholder="18">
                         </div>
                         <div class="form-group">
                             <label>Discount (₹)</label>
-                            <input type="number" step="0.01" name="discount" class="form-control" placeholder="e.g., 0.00">
+                            <input type="number" step="0.01" name="discount" class="form-control" value="0.00" placeholder="0.00">
                         </div>
                         <div class="form-group">
                             <label>Net Amount (₹)</label>
@@ -527,21 +539,21 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <div class="form-row span-2">
                         <div class="form-group">
                             <label>Delivery Details <span class="required">*</span></label>
-                            <textarea name="delivery_details" class="form-control" required placeholder="e.g., Truck arrived at 9:30 AM, 20 ton capacity"></textarea>
+                            <textarea name="delivery_details" class="form-control" required placeholder="e.g., Material unloaded safely in yard">Material unloaded and inspected at primary warehouse.</textarea>
                         </div>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
                             <label>Driver Name <span class="required">*</span></label>
-                            <input type="text" name="driver_name" class="form-control" required>
+                            <input type="text" name="driver_name" class="form-control" required value="Warehouse Logistics Driver">
                         </div>
                         <div class="form-group">
                             <label>Vehicle Number <span class="required">*</span></label>
-                            <input type="text" name="vehicle_number" class="form-control" required placeholder="e.g., MH-12-AB-1234">
+                            <input type="text" name="vehicle_number" class="form-control" required placeholder="e.g., MH-12-AB-1234" value="MH-12-TRUCK-01">
                         </div>
                         <div class="form-group">
                             <label>Driver Contact</label>
-                            <input type="text" name="driver_contact" class="form-control" placeholder="e.g., 9876543210">
+                            <input type="text" name="driver_contact" class="form-control" placeholder="e.g., 9876543210" value="9876543210">
                         </div>
                     </div>
                 </div>
@@ -601,7 +613,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
             <div class="form-card">
                 <div class="form-card-header">
                     <h3>Step 4: Select Product & Variation</h3>
-                    <p>Choose the specific product and its variation</p>
+                    <p>Choose the specific product to replenish</p>
                 </div>
                 <div class="form-card-body">
                     <div class="form-group">
@@ -618,6 +630,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <input type="hidden" name="measurement_method" id="selectedMeasurementMethod">
                     <input type="hidden" id="selectedProductWeight">
                     <input type="hidden" id="selectedProductRate">
+                    <input type="hidden" id="selectedProductHomeLoc">
                 </div>
                 <div class="btn-group">
                     <button type="button" class="btn btn-secondary" onclick="goToStep(3)">← Back</button>
@@ -631,7 +644,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
             <div class="form-card">
                 <div class="form-card-header">
                     <h3>Step 5: Enter Quantity Received</h3>
-                    <p>Specify how many units were received</p>
+                    <p>Specify how many units were received (Weight, Cost & Location will be auto-calculated)</p>
                 </div>
                 <div class="form-card-body">
                     <div class="form-group">
@@ -642,17 +655,23 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     </div>
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Quantity <span class="required">*</span></label>
-                            <input type="number" name="quantity" id="quantityInput" class="form-control" required min="1" placeholder="Enter quantity">
+                            <label>Quantity Received <span class="required">*</span></label>
+                            <input type="number" name="quantity" id="quantityInput" class="form-control" required min="1" placeholder="Enter quantity (e.g. 50)" style="font-size: 16px; font-weight: 700;">
                         </div>
                         <div class="form-group">
                             <label>Unit</label>
                             <input type="text" id="unitDisplay" class="form-control" readonly>
                         </div>
                     </div>
+                    <div class="alert alert-info py-2" style="font-size: 13px;" id="autoCalcPreviewNotice">
+                        <i class="fas fa-magic text-primary"></i> <strong>Smart Autofill Ready:</strong> Enter quantity and click below to review instantly, or proceed step-by-step.
+                    </div>
                 </div>
                 <div class="btn-group">
                     <button type="button" class="btn btn-secondary" onclick="goToStep(4)">← Back</button>
+                    <button type="button" class="btn btn-outline-primary" style="font-weight: 700;" onclick="expressJumpToReview()">
+                        ⚡ Auto-Fill All & Jump to Review →
+                    </button>
                     <button type="button" class="btn btn-primary" onclick="goToStep(6)">Next: Enter Weight →</button>
                 </div>
             </div>
@@ -878,6 +897,17 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 <script>
 let currentStep = 1;
 const totalSteps = 10;
+let categoriesData = [];
+let locationsLoaded = false;
+
+function generateNewInvoiceNo() {
+    const d = new Date();
+    const yy = String(d.getFullYear()).slice(-2);
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const rand = Math.floor(100 + Math.random() * 900);
+    document.getElementById('invoiceNumberInput').value = 'PINV-' + yy + mm + dd + '-' + rand;
+}
 
 // Auto-calculate net amount when invoice fields change
 function calculateNetAmount() {
@@ -901,11 +931,52 @@ document.addEventListener('DOMContentLoaded', function() {
     if (invoiceTotal) invoiceTotal.addEventListener('input', calculateNetAmount);
     if (taxRate) taxRate.addEventListener('input', calculateNetAmount);
     if (discount) discount.addEventListener('input', calculateNetAmount);
-});
 
-// Real category/product/location data, loaded from the database
-let categoriesData = [];
-let locationsLoaded = false;
+    loadCategories();
+
+    // Auto-calculate weight and cost live as quantity changes
+    const qtyInput = document.getElementById('quantityInput');
+    if (qtyInput) {
+        qtyInput.addEventListener('input', function() {
+            const qty = parseFloat(this.value) || 0;
+            const perUnitWeight = parseFloat(document.getElementById('selectedProductWeight').value) || 0;
+            const perUnitRate = parseFloat(document.getElementById('selectedProductRate').value) || 0;
+
+            const weightInput = document.getElementById('weightInput');
+            if (weightInput && !weightInput.dataset.userEdited) {
+                weightInput.value = (qty * perUnitWeight).toFixed(2);
+                document.getElementById('weightPerUnit').value = perUnitWeight.toFixed(2);
+            }
+
+            const costInput = document.getElementById('costInput');
+            if (costInput && !costInput.dataset.userEdited) {
+                const computedCost = (qty * perUnitRate).toFixed(2);
+                costInput.value = computedCost;
+                document.getElementById('costPerUnit').value = perUnitRate.toFixed(2);
+
+                const invTotal = document.getElementById('invoiceTotalInput');
+                if (invTotal && (!invTotal.value || parseFloat(invTotal.value) === 0)) {
+                    invTotal.value = computedCost;
+                    calculateNetAmount();
+                }
+            }
+        });
+    }
+
+    document.getElementById('weightInput').addEventListener('input', function() {
+        this.dataset.userEdited = '1';
+        const totalWeight = parseFloat(this.value) || 0;
+        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
+        document.getElementById('weightPerUnit').value = (totalWeight / qty).toFixed(2);
+    });
+
+    document.getElementById('costInput').addEventListener('input', function() {
+        this.dataset.userEdited = '1';
+        const totalCost = parseFloat(this.value) || 0;
+        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
+        document.getElementById('costPerUnit').value = (totalCost / qty).toFixed(2);
+    });
+});
 
 function escapeAttr(str) {
     return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -938,7 +1009,7 @@ function loadCategories() {
 }
 
 function loadLocations() {
-    if (locationsLoaded) return;
+    const homeLoc = (document.getElementById('selectedProductHomeLoc').value || '').trim();
     fetch('/api/get_locations.php')
         .then(r => r.json())
         .then(res => {
@@ -951,34 +1022,22 @@ function loadLocations() {
             }
             locs.forEach(loc => {
                 const desc = loc.row_name || '';
+                const isHome = (homeLoc !== '' && loc.location_code.toUpperCase() === homeLoc.toUpperCase());
+                if (isHome && !document.getElementById('selectedLocation').value) {
+                    document.getElementById('selectedLocation').value = loc.location_code;
+                    document.getElementById('selectedLocationDesc').value = desc + ' - ' + loc.location_code;
+                }
                 grid.innerHTML += `
-                    <div class="location-card" onclick="selectLocation('${escapeAttr(loc.location_code)}', '${escapeAttr(desc)} - ${escapeAttr(loc.location_code)}', this)">
+                    <div class="location-card ${isHome ? 'selected' : ''}" onclick="selectLocation('${escapeAttr(loc.location_code)}', '${escapeAttr(desc)} - ${escapeAttr(loc.location_code)}', this)">
                         <div class="location-code">${escapeHtml(loc.location_code)}</div>
                         <div class="location-desc">${escapeHtml(desc)}</div>
+                        ${isHome ? '<span class="badge bg-primary mt-1" style="font-size:10px;">★ Product Home Location</span>' : ''}
                     </div>
                 `;
             });
             locationsLoaded = true;
         });
 }
-
-document.addEventListener('DOMContentLoaded', function() {
-    loadCategories();
-
-    document.getElementById('weightInput').addEventListener('input', function() {
-        this.dataset.userEdited = '1';
-        const totalWeight = parseFloat(this.value) || 0;
-        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-        document.getElementById('weightPerUnit').value = (totalWeight / qty).toFixed(2);
-    });
-
-    document.getElementById('costInput').addEventListener('input', function() {
-        this.dataset.userEdited = '1';
-        const totalCost = parseFloat(this.value) || 0;
-        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-        document.getElementById('costPerUnit').value = (totalCost / qty).toFixed(2);
-    });
-});
 
 function goToStep(step) {
     // Validation before moving forward
@@ -1090,7 +1149,7 @@ function updateStepDisplays() {
         document.getElementById('displayProductName5').textContent = document.getElementById('selectedProductName').value;
         const method = document.getElementById('selectedMeasurementMethod').value;
         document.getElementById('displayMeasurementMethod5').textContent = method || 'Not specified';
-        document.getElementById('unitDisplay').value = 'Pieces';
+        document.getElementById('unitDisplay').value = 'Pieces / Units';
     }
 
     if (currentStep === 6) {
@@ -1183,19 +1242,22 @@ function loadProducts(categoryId, subcategoryId) {
             return;
         }
         prods.forEach(prod => {
+            const rawWeight = parseFloat(String(prod.weight).replace(/[^0-9.]/g, '')) || 0;
+            const homeLoc = prod.location || '';
             grid.innerHTML += `
-                <div class="product-card" onclick="selectProduct(${prod.id}, '${escapeAttr(prod.name)}', '${escapeAttr(prod.mode)}', ${parseFloat(prod.weight) || 0}, ${parseFloat(prod.rate) || 0}, this)">
+                <div class="product-card" onclick="selectProduct(${prod.id}, '${escapeAttr(prod.name)}', '${escapeAttr(prod.mode)}', ${rawWeight}, ${parseFloat(prod.rate) || 0}, '${escapeAttr(homeLoc)}', this)">
                     <h4>${escapeHtml(prod.name)}</h4>
                     <p>${escapeHtml(prod.size || '')}</p>
                     <p><strong>${escapeHtml(prod.mode || 'Not specified')}</strong></p>
-                    <p>Stock: ${prod.stock}</p>
+                    <p>Stock: ${prod.stock} pcs</p>
+                    ${homeLoc ? `<span style="display:inline-block; font-size:11px; font-weight:600; color:#3730a3; background:#eef2ff; padding:2px 6px; border-radius:4px; margin-top:4px;"><i class="fas fa-map-marker-alt"></i> Home: Rack ${escapeHtml(homeLoc)}</span>` : ''}
                 </div>
             `;
         });
     });
 }
 
-function selectProduct(id, name, method, perUnitValue, rate, element) {
+function selectProduct(id, name, method, perUnitValue, rate, locationCode, element) {
     document.querySelectorAll('#productGrid .product-card').forEach(card => card.classList.remove('selected'));
     element.classList.add('selected');
     document.getElementById('selectedProduct').value = id;
@@ -1203,6 +1265,7 @@ function selectProduct(id, name, method, perUnitValue, rate, element) {
     document.getElementById('selectedMeasurementMethod').value = method;
     document.getElementById('selectedProductWeight').value = perUnitValue;
     document.getElementById('selectedProductRate').value = rate;
+    document.getElementById('selectedProductHomeLoc').value = locationCode || '';
 
     delete document.getElementById('weightInput').dataset.userEdited;
     delete document.getElementById('costInput').dataset.userEdited;
@@ -1213,6 +1276,47 @@ function selectLocation(code, desc, element) {
     element.classList.add('selected');
     document.getElementById('selectedLocation').value = code;
     document.getElementById('selectedLocationDesc').value = desc;
+}
+
+function expressJumpToReview() {
+    const quantity = parseFloat(document.getElementById('quantityInput').value) || 0;
+    if (quantity <= 0) {
+        alert('Please enter a valid quantity first.');
+        document.getElementById('quantityInput').focus();
+        return;
+    }
+
+    // Auto-calculate Weight
+    const perUnitWeight = parseFloat(document.getElementById('selectedProductWeight').value) || 0;
+    document.getElementById('weightInput').value = (quantity * perUnitWeight).toFixed(2);
+    document.getElementById('weightPerUnit').value = perUnitWeight.toFixed(2);
+
+    // Auto-calculate Cost
+    const perUnitRate = parseFloat(document.getElementById('selectedProductRate').value) || 0;
+    const computedCost = (quantity * perUnitRate).toFixed(2);
+    document.getElementById('costInput').value = computedCost;
+    document.getElementById('costPerUnit').value = perUnitRate.toFixed(2);
+
+    const invTotal = document.getElementById('invoiceTotalInput');
+    if (invTotal && (!invTotal.value || parseFloat(invTotal.value) === 0)) {
+        invTotal.value = computedCost;
+        calculateNetAmount();
+    }
+
+    // Auto-select Home Location if available
+    const homeLoc = document.getElementById('selectedProductHomeLoc').value || 'A1';
+    if (!document.getElementById('selectedLocation').value) {
+        document.getElementById('selectedLocation').value = homeLoc;
+        document.getElementById('selectedLocationDesc').value = 'Assigned - ' + homeLoc;
+    }
+
+    // Mark steps 5, 6, 7, 8 as completed
+    for (let s = 5; s <= 8; s++) {
+        const ind = document.getElementById(`step${s}-indicator`);
+        if (ind) ind.classList.add('completed');
+    }
+
+    goToStep(9);
 }
 
 function updateSummary() {
@@ -1289,16 +1393,15 @@ function resetForm() {
     delete document.getElementById('costInput').dataset.userEdited;
     const saveBtn = document.querySelector('#step9 .btn-success');
     if (saveBtn) saveBtn.disabled = false;
+    generateNewInvoiceNo();
 }
 
 function generateInvoicePDF() {
-    // Frontend demo - in production, this would call a backend PDF generation service
     const formData = new FormData(document.getElementById('purchaseForm'));
     const data = Object.fromEntries(formData);
     
     console.log('Generating Invoice PDF with data:', data);
     
-    // Create a simple text-based invoice preview (in production, use proper PDF library)
     const invoiceContent = `
 INVOICE
 ========================================
@@ -1323,7 +1426,6 @@ Payment Terms: ${data.payment_terms}
 Generated by Fabrication Admin System
     `;
     
-    // Create a downloadable text file (demo purposes)
     const blob = new Blob([invoiceContent], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1334,7 +1436,7 @@ Generated by Fabrication Admin System
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     
-    alert('Invoice generated successfully! (Demo - text file downloaded. In production, this will generate a proper PDF.)');
+    alert('Invoice generated successfully! (Text copy downloaded).');
 }
 </script>
 

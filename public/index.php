@@ -6,6 +6,38 @@ if (!isset($_SESSION['user'])) {
     header("Location: login.php");
     exit;
 }
+
+require_once __DIR__ . '/../src/config/db.php';
+
+// 1. Total Purchases Amount & Count
+$resPurchase = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM purchase_invoices");
+$purchaseData = $resPurchase ? $resPurchase->fetch_assoc() : ['total' => 0, 'count' => 0];
+$totalPurchaseAmount = (float)($purchaseData['total'] ?? 0);
+$totalPurchaseInvoices = (int)($purchaseData['count'] ?? 0);
+
+// 2. Total Sales Amount (Finalized Quotations)
+$resSalesFinal = $conn->query("SELECT SUM(grand_total) AS total FROM quotations WHERE status = 'final'");
+$salesFinalData = $resSalesFinal ? $resSalesFinal->fetch_assoc() : ['total' => 0];
+$totalSaleAmount = (float)($salesFinalData['total'] ?? 0);
+
+// 3. Total Sales Due / Pending (Draft Quotations)
+$resSalesDraft = $conn->query("SELECT SUM(grand_total) AS total FROM quotations WHERE status != 'final' OR status IS NULL");
+$salesDraftData = $resSalesDraft ? $resSalesDraft->fetch_assoc() : ['total' => 0];
+$totalSalesDue = (float)($salesDraftData['total'] ?? 0);
+
+// 4. Total Purchase Due
+$totalPurchaseDue = $totalPurchaseAmount;
+
+// 5. Active Users
+$resUsers = $conn->query("SELECT COUNT(*) AS total FROM users WHERE status = 'active' OR status = '1' OR status = 1");
+$userData = $resUsers ? $resUsers->fetch_assoc() : ['total' => 0];
+$activeUsers = (int)($userData['total'] ?? 0);
+
+// 6. Total Stock Units & Products Count
+$resProducts = $conn->query("SELECT SUM(quantity) AS total_qty, COUNT(*) AS total_skus FROM products");
+$prodData = $resProducts ? $resProducts->fetch_assoc() : ['total_qty' => 0, 'total_skus' => 0];
+$totalStockItems = (int)($prodData['total_qty'] ?? 0);
+$totalProductSkus = (int)($prodData['total_skus'] ?? 0);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -426,10 +458,10 @@ if (!isset($_SESSION['user'])) {
                 <path d="M18 8l-5 5-3-3-4 4"/>
               </svg>
             </div>
-            <span class="kpi-badge warning">Pending</span>
+            <span class="kpi-badge warning">Total Purchases</span>
           </div>
-          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="307144.00">0</span></div>
-          <div class="kpi-label">Total Purchase Due</div>
+          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="<?= number_format($totalPurchaseAmount, 2, '.', '') ?>">0</span></div>
+          <div class="kpi-label">Total Purchase Amount</div>
         </div>
 
         <!-- Sales Due -->
@@ -443,8 +475,8 @@ if (!isset($_SESSION['user'])) {
             </div>
             <span class="kpi-badge warning">Pending</span>
           </div>
-          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="4385.00">0</span></div>
-          <div class="kpi-label">Total Sales Due</div>
+          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="<?= number_format($totalSalesDue, 2, '.', '') ?>">0</span></div>
+          <div class="kpi-label">Total Sales Due (Drafts)</div>
         </div>
 
         <!-- Total Sales -->
@@ -458,11 +490,11 @@ if (!isset($_SESSION['user'])) {
             </div>
             <span class="kpi-badge success">Active</span>
           </div>
-          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="385656.50">0</span></div>
-          <div class="kpi-label">Total Sale Amount</div>
+          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="<?= number_format($totalSaleAmount, 2, '.', '') ?>">0</span></div>
+          <div class="kpi-label">Total Sale Amount (Final)</div>
         </div>
 
-        <!-- Total Purchases -->
+        <!-- Total Purchases Invoices -->
         <div class="kpi-card">
           <div class="kpi-card-header">
             <div class="kpi-icon">
@@ -471,10 +503,10 @@ if (!isset($_SESSION['user'])) {
                 <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
               </svg>
             </div>
-            <span class="kpi-badge success">Active</span>
+            <span class="kpi-badge success">In Stock</span>
           </div>
-          <div class="kpi-value"><sup>₹</sup><span class="counter-value" data-value="40000.00">0</span></div>
-          <div class="kpi-label">Total Purchase Amount</div>
+          <div class="kpi-value"><span class="counter-int" data-value="<?= $totalProductSkus ?>">0</span> <span style="font-size:15px;font-weight:500;color:var(--app-text-secondary);">SKUs</span></div>
+          <div class="kpi-label">Active Product Types</div>
         </div>
       </div>
 
@@ -482,7 +514,7 @@ if (!isset($_SESSION['user'])) {
       <div class="stat-grid">
         <div class="stat-card">
           <div class="stat-content">
-            <h3 class="counter-int" data-value="100">0</h3>
+            <h3 class="counter-int" data-value="<?= $activeUsers ?>">0</h3>
             <div class="stat-label">Active Users</div>
           </div>
           <div class="stat-icon">
@@ -495,7 +527,7 @@ if (!isset($_SESSION['user'])) {
 
         <div class="stat-card">
           <div class="stat-content">
-            <h3 class="counter-int" data-value="100">0</h3>
+            <h3 class="counter-int" data-value="<?= $totalPurchaseInvoices ?>">0</h3>
             <div class="stat-label">Purchase Invoices</div>
           </div>
           <div class="stat-icon">
@@ -508,8 +540,8 @@ if (!isset($_SESSION['user'])) {
 
         <div class="stat-card">
           <div class="stat-content">
-            <h3 class="counter-int" data-value="105">0</h3>
-            <div class="stat-label">Total Stock Items</div>
+            <h3 class="counter-int" data-value="<?= $totalStockItems ?>">0</h3>
+            <div class="stat-label">Total Stock Quantity</div>
           </div>
           <div class="stat-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -599,8 +631,9 @@ if (!isset($_SESSION['user'])) {
 
   // Chart initialization
   $(document).ready(function () {
+    const chartUrl = window.location.pathname.includes('/public/') ? '../api/purchase_data.php' : '/api/purchase_data.php';
     $.ajax({
-      url: '../api/purchase_data.php',
+      url: chartUrl,
       method: 'GET',
       dataType: 'json',
       success: function (data) {
@@ -611,9 +644,9 @@ if (!isset($_SESSION['user'])) {
             toolbar: { show: false },
             fontFamily: 'Inter, sans-serif'
           },
-          series: [{ name: 'Purchase Invoices', data: data.purchases }],
+          series: [{ name: 'Purchase Invoices', data: data.purchases || [] }],
           xaxis: {
-            categories: data.months,
+            categories: data.months || ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
             axisBorder: { show: false },
             axisTicks: { show: false },
             labels: { style: { colors: '#9CA3AF', fontSize: '12px', fontFamily: 'Inter' } }

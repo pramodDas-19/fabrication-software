@@ -47,7 +47,7 @@ function lg_active($targetPage, $current) {
 /* Which accordion should be expanded on load — computed for every role,
    not just admin, so the active page is never hidden inside a closed menu. */
 $purchaseOpen = in_array($current, ['inventory.php', 'purchase_entry.php']);
-  $stockOpen    = in_array($current, ['stock_list.php', 'categorylist.php', 'warehouse_locations.php']);
+$stockOpen    = in_array($current, ['stock_list.php', 'categorylist.php', 'warehouse_locations.php', 'cut_pieces.php']);
 $productOpen  = in_array($current, ['addcategorydetails.php', 'productlist.php', 'categories.php', 'add_product.php', 'product_card.php']);
 $peopleOpen   = in_array($current, ['adduser.php', 'userlists.php']);
 $customerOpen = in_array($current, ['add_customer.php', 'customer_list.php']);
@@ -433,15 +433,18 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
           </div>
           <span class="sidebar-arrow">&#9656;</span>
         </button>
-
         <div class="sidebar-submenu">
           <a href="<?= $view_path ?>inventory/warehouse_locations.php"
              class="sidebar-link <?php echo lg_active('warehouse_locations.php', $current); ?>">
             Warehouse Locations
           </a>
-           <a href="<?= $view_path ?>inventory/stock_list.php"
+          <a href="<?= $view_path ?>inventory/stock_list.php"
              class="sidebar-link <?php echo lg_active('stock_list.php', $current); ?>">
             Stock List
+          </a>
+          <a href="<?= $view_path ?>inventory/cut_pieces.php"
+             class="sidebar-link <?php echo lg_active('cut_pieces.php', $current); ?>">
+            Cut-Pieces Yard
           </a>
         </div>
       </div>

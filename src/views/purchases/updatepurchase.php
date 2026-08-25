@@ -11,7 +11,7 @@ if ($purchase_id === 0) {
 }
 
 // Fetch invoice data
-$invoice_sql = "SELECT * FROM purchase_invoices WHERE id = $purchase_id OR purchase_id = $purchase_id";
+$invoice_sql = "SELECT * FROM purchase_invoices WHERE id = $purchase_id";
 $invoice_result = $conn->query($invoice_sql);
 if (!$invoice_result) {
   die("Invoice Query Error: " . $conn->error());

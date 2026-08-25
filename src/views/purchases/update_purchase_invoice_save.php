@@ -5,7 +5,7 @@ if (isset($_GET['id'])) {
     $invoice_id = (int)$_GET['id'];
 
     // Fetch existing invoice and item data
-    $invoice_sql = $conn->query("SELECT * FROM purchase_invoices WHERE id = $invoice_id OR purchase_id = $invoice_id");
+    $invoice_sql = $conn->query("SELECT * FROM purchase_invoices WHERE id = $invoice_id");
     $item_sql = $conn->query("SELECT * FROM purchase_items WHERE purchase_invoice_id = $invoice_id OR invoice_id = $invoice_id");
 
     if (!$invoice_sql || $invoice_sql->num_rows == 0 || !$item_sql || $item_sql->num_rows == 0) {

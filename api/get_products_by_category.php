@@ -20,12 +20,12 @@ if ($categoryId <= 0) {
 }
 
 if ($subcategoryId > 0) {
-    $sql = "SELECT product_id, product_name, calculation_mode, weight, size, rate, quantity
+    $sql = "SELECT product_id, product_name, calculation_mode, weight, COALESCE(standard_size, '') AS size, rate, quantity, location_code, brand_name
             FROM products
             WHERE category_id = $categoryId AND subcategory_id = $subcategoryId
             ORDER BY product_name ASC";
 } else {
-    $sql = "SELECT product_id, product_name, calculation_mode, weight, size, rate, quantity
+    $sql = "SELECT product_id, product_name, calculation_mode, weight, COALESCE(standard_size, '') AS size, rate, quantity, location_code, brand_name
             FROM products
             WHERE category_id = $categoryId
             ORDER BY product_name ASC";
@@ -42,9 +42,15 @@ if ($result) {
             'weight' => $row['weight'],
             'size' => $row['size'],
             'rate' => (float)$row['rate'],
-            'stock' => (int)$row['quantity']
+            'stock' => (int)$row['quantity'],
+            'location' => $row['location_code'] ?? '',
+            'brand' => $row['brand_name'] ?? ''
         ];
     }
+} else {
+    echo json_encode(['status' => 'error', 'message' => 'Database error: ' . $conn->error()]);
+    exit;
 }
 
 echo json_encode(['status' => 'success', 'data' => $products]);
+?>

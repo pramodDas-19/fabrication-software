@@ -8,7 +8,7 @@ $purchase_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 if ($purchase_id <= 0) die("Invalid Invoice ID");
 
 // Fetch invoice details
-$invoice_sql = "SELECT * FROM purchase_invoices WHERE id = $purchase_id OR purchase_id = $purchase_id";
+$invoice_sql = "SELECT * FROM purchase_invoices WHERE id = $purchase_id";
 $invoice_result = $conn->query($invoice_sql);
 $invoice = $invoice_result ? $invoice_result->fetch_assoc() : [];
 

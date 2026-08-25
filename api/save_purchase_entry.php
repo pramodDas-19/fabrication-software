@@ -78,9 +78,9 @@ try {
 
     $mode = $conn->real_escape_string($measurementMethod);
     $sql_item = "INSERT INTO purchase_items
-        (purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
+        (invoice_id, purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
         VALUES
-        ($invoiceId, $productId, '$mode', $quantity, $totalWeight, $rate, $totalCost, $totalCost, '$costNotes')";
+        ($invoiceId, $invoiceId, $productId, '$mode', $quantity, $totalWeight, $rate, $totalCost, $totalCost, '$costNotes')";
 
     if (!$conn->query($sql_item)) {
         throw new Exception($conn->error());
