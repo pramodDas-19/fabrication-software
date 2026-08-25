@@ -6,12 +6,13 @@ header('Content-Type: application/json');
 $name = $conn->real_escape_string($_POST['name'] ?? '');
 $phone = $conn->real_escape_string($_POST['phone'] ?? '');
 $company = $conn->real_escape_string($_POST['company'] ?? '');
+$contact_person = $conn->real_escape_string($_POST['contact_person'] ?? '');
 $address = $conn->real_escape_string($_POST['address'] ?? '');
 $info = $conn->real_escape_string($_POST['additional_info'] ?? '');
 
 // Insert query
-$sql = "INSERT INTO customers (name, phone, company, address, additional_info)
-        VALUES ('$name', '$phone', '$company', '$address', '$info')";
+$sql = "INSERT INTO customers (name, phone, company, contact_person, address, additional_info)
+    VALUES ('$name', '$phone', '$company', '$contact_person', '$address', '$info')";
 
 if ($conn->query($sql)) {
     $id = $conn->insert_id();

@@ -1,4 +1,8 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
 include __DIR__ . '/../../config/db.php';
 
 /* Needed early so the stylesheet <link> below can use it — same
@@ -21,6 +25,47 @@ if (!isset($assets_path)) {
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php';?>
 <link rel="stylesheet" href="<?= $assets_path ?>css/premium-tables.css">
+<style>
+    .product-list-card { overflow: hidden; }
+    .product-list-table-wrap {
+        width: 100%;
+        max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+    }
+    .product-list-table {
+        width: 100%;
+        min-width: 980px;
+        table-layout: auto;
+    }
+    .product-list-table th,
+    .product-list-table td { white-space: nowrap; }
+    .product-list-table th:nth-child(2) { min-width: 190px; }
+    .product-list-table th:nth-child(3) { min-width: 130px; }
+    .product-list-table th:nth-child(4) { min-width: 145px; }
+    .product-list-table th:nth-child(5) { min-width: 120px; }
+    .product-list-table th:nth-child(9) { width: 76px; }
+    .product-list-table th:last-child { width: 124px; }
+    .product-list-table td.productimgname a {
+        display: block;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .product-list-table td:nth-child(9) img {
+        width: 48px;
+        height: 48px;
+        object-fit: cover;
+        border-radius: 8px;
+    }
+    .product-list-table td:last-child { white-space: nowrap; }
+    @media (max-width: 767px) {
+        .product-list-card .card-body { padding: 14px; }
+        .product-list-table-wrap { margin-right: -14px; padding-right: 14px; }
+        .product-list-table { min-width: 900px; }
+    }
+</style>
 <body>
 <div id="global-loader">
 <div class="whirly-loader"> </div>
@@ -41,10 +86,13 @@ if (!isset($assets_path)) {
 </div>
 <div class="page-btn">
 <a href="add_product.php" class="btn btn-added"><img src="<?= $assets_path ?>img/icons/plus.svg" alt="img" class="me-1">Add New Product</a>
+<button type="button" class="btn btn-added ms-2" id="delete-selected-products">
+<img src="<?= $assets_path ?>img/icons/delete.svg" alt="Delete" class="me-1">Delete Selected
+</button>
 </div>
 </div>
 
-<div class="card">
+<div class="card product-list-card">
 <div class="card-body">
 <div class="table-top">
 <div class="search-set">
@@ -75,13 +123,13 @@ if (!isset($assets_path)) {
 
 
 
-<div class="table-responsive">
-<table class="table  datanew">
+<div class="table-responsive product-list-table-wrap">
+<table class="table datanew product-list-table">
 <thead>
 <tr>
 <th>
 <label class="checkboxs">
-<input type="checkbox" id="select-all">
+<input type="checkbox" id="select-all" aria-label="Select all products">
 <span class="checkmarks"></span>
 </label>
 </th>
@@ -113,7 +161,7 @@ if (!isset($assets_path)) {
 <tr>
 <td>
 <label class="checkboxs">
-<input type="checkbox">
+<input type="checkbox" class="product-checkbox" value="<?= (int)$row1['product_id'] ?>" aria-label="Select <?= htmlspecialchars($row1['product_name']) ?>">
 <span class="checkmarks"></span>
 </label>
 </td>
@@ -159,5 +207,49 @@ if (!isset($assets_path)) {
 
 
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
+<script>
+$(function () {
+    const selectAll = $('#select-all');
+    const deleteButton = $('#delete-selected-products');
+
+    function updateBulkDeleteState() {
+        const checkedCount = $('.product-checkbox:checked').length;
+        deleteButton.prop('disabled', checkedCount === 0);
+        selectAll.prop('checked', $('.product-checkbox').length > 0 && checkedCount === $('.product-checkbox').length);
+    }
+
+    selectAll.on('change', function () {
+        $('.product-checkbox').prop('checked', this.checked);
+        updateBulkDeleteState();
+    });
+
+    $(document).on('change', '.product-checkbox', updateBulkDeleteState);
+
+    deleteButton.on('click', function () {
+        const productIds = $('.product-checkbox:checked').map(function () { return this.value; }).get();
+        if (!productIds.length) {
+            alert('Please select at least one product.');
+            return;
+        }
+        if (!confirm('Delete the selected products? Products used in purchases or quotations will be skipped.')) {
+            return;
+        }
+
+        deleteButton.prop('disabled', true);
+        $.ajax({
+            url: '/api/delete_products.php',
+            type: 'POST',
+            data: { product_ids: productIds },
+            dataType: 'json'
+        }).done(function (response) {
+            alert(response.message || 'Bulk delete completed.');
+            window.location.reload();
+        }).fail(function (xhr) {
+            alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to delete selected products.');
+            updateBulkDeleteState();
+        });
+    });
+});
+</script>
 </body>
 </html>

@@ -15,6 +15,23 @@ $role = $_SESSION['user']['role'];
 <!DOCTYPE html>
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php';?>
+<link rel="stylesheet" href="../../../public/assets/css/premium-tables.css">
+<style>
+  .quotation-list-card { overflow: hidden; }
+  .quotation-list-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .quotation-list-table { min-width: 980px; margin: 0; }
+  .quotation-list-table th, .quotation-list-table td { white-space: nowrap; }
+  .quotation-list-table th { min-width: 125px; }
+  .quotation-list-table th:first-child { min-width: 44px; width: 44px; }
+  .quotation-list-table th:nth-child(2) { min-width: 130px; }
+  .quotation-list-table th:nth-child(3) { min-width: 170px; }
+  .quotation-list-table th:nth-child(4), .quotation-list-table th:nth-child(5) { min-width: 150px; }
+  .quotation-list-table th:last-child { min-width: 135px; width: 135px; }
+  .quotation-list-table td:nth-child(4), .quotation-list-table td:nth-child(5) { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .quotation-list-table td:last-child a { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; transition: .15s; }
+  .quotation-list-table td:last-child a:hover { background: #FFF1E6; }
+  @media (max-width: 767px) { .quotation-list-card .card-body { padding: 14px; } .quotation-list-table { min-width: 900px; } }
+</style>
 <body>
 <div id="global-loader">
 <div class="whirly-loader"> </div>
@@ -37,10 +54,13 @@ $role = $_SESSION['user']['role'];
 <a href="create_quotation.php" class="btn btn-added">
 <img src="../../../public/assets/img/icons/plus.svg" alt="img" class="me-2"> Add Quotation
 </a>
+<button type="button" class="btn btn-added ms-2" id="delete-selected-quotations">
+<img src="../../../public/assets/img/icons/delete.svg" alt="Delete" class="me-2"> Delete Selected
+</button>
 </div>
 </div>
 
-<div class="card">
+<div class="card quotation-list-card">
 <div class="card-body">
   <div class="table-top">
     <div class="search-set">
@@ -90,22 +110,18 @@ $role = $_SESSION['user']['role'];
     </div>
   </div>
 
-  <div class="table-responsive">
-    <table class="table datanew">
+  <div class="table-responsive quotation-list-wrap">
+    <table class="table datanew quotation-list-table">
       <thead>
         <tr>
           <th><label class="checkboxs"><input type="checkbox" id="select-all"><span class="checkmarks"></span></label></th>
           <th>Quotation No</th>
           <th>Customer Name</th>
+          <th>Company</th>
+          <th>Contact Person</th>
+          <th>Phone</th>
           <th>Quotation Date</th>
           <th>Status</th>
-          <th>Product</th>
-          <th>Mode</th>
-          <th>Qty</th>
-          <th>Base Price</th>
-          <th>+/-</th>
-          <th>Final Price</th>
-          <th>Subtotal</th>
           <th>Grand Total</th>
           <th>Action</th>
         </tr>
@@ -113,29 +129,24 @@ $role = $_SESSION['user']['role'];
       <tbody>
         <?php
         $sql = "SELECT
-                    q.quotation_id,
-                    q.client_name,
-                    q.status,
-                    q.created_at,
-                    q.grand_total,
-                    p.product_name,
-                    qi.mode,
-                    qi.quantity,
-                    qi.base_price,
-                    qi.adjustment,
-                    qi.final_price,
-                    qi.amount
+              q.id AS quotation_id,
+              c.name AS client_name,
+              c.company,
+              c.contact_person,
+              c.phone,
+              q.status,
+              q.created_at,
+              q.grand_total
                 FROM quotations q
-                JOIN quotation_items qi ON qi.quotation_id = q.quotation_id
-                JOIN products p ON p.product_id = qi.product_id
-                ORDER BY q.quotation_id DESC";
+            JOIN customers c ON c.id = q.customer_id
+            ORDER BY q.id DESC";
 
         $res = $conn->query($sql);
 
         if (!$res) {
-            echo "<tr><td colspan='14'>Error loading quotations: " . htmlspecialchars($conn->error()) . "</td></tr>";
+            echo "<tr><td colspan='10'>Error loading quotations: " . htmlspecialchars($conn->error()) . "</td></tr>";
         } elseif ($res->num_rows == 0) {
-            echo "<tr><td colspan='14' class='text-center'>No quotations found.</td></tr>";
+            echo "<tr><td colspan='10' class='text-center'>No quotations found.</td></tr>";
         } else {
             while ($row = $res->fetch_assoc()) {
 
@@ -143,29 +154,21 @@ $role = $_SESSION['user']['role'];
                     ? "<span class='badge bg-success'>Final</span>"
                     : "<span class='badge bg-warning text-dark'>Draft</span>";
 
-                $adjustmentDisplay = $row['adjustment'] > 0
-                    ? "+" . number_format($row['adjustment'], 2)
-                    : number_format($row['adjustment'], 2);
-
                 echo "<tr>
-                    <td><label class='checkboxs'><input type='checkbox'><span class='checkmarks'></span></label></td>
+                    <td><label class='checkboxs'><input type='checkbox' class='quotation-checkbox' value='{$row['quotation_id']}' aria-label='Select quotation'><span class='checkmarks'></span></label></td>
                     <td>QTN-" . str_pad($row['quotation_id'], 4, '0', STR_PAD_LEFT) . "</td>
-                    <td>{$row['client_name']}</td>
-                    <td>" . date('d-m-Y', strtotime($row['created_at'])) . "</td>
-                    <td>$statusBadge</td>
-                    <td>{$row['product_name']}</td>
-                    <td>{$row['mode']}</td>
-                    <td>{$row['quantity']}</td>
-                    <td>" . number_format($row['base_price'], 2) . "</td>
-                    <td>$adjustmentDisplay</td>
-                    <td>" . number_format($row['final_price'], 2) . "</td>
-                    <td>" . number_format($row['amount'], 2) . "</td>
+                  <td>" . htmlspecialchars($row['client_name'] ?? '') . "</td>
+                  <td>" . htmlspecialchars($row['company'] ?? '') . "</td>
+                  <td>" . htmlspecialchars($row['contact_person'] ?? '') . "</td>
+                  <td>" . htmlspecialchars($row['phone'] ?? '') . "</td>
+                  <td>" . date('d-m-Y', strtotime($row['created_at'])) . "</td>
+                  <td>$statusBadge</td>
                     <td>" . number_format($row['grand_total'], 2) . "</td>
                     <td>";
 
                 echo "<a class='me-3' href='quotation_view.php?id={$row['quotation_id']}' data-bs-toggle='tooltip' title='View'><img src=\"../../../public/assets/img/icons/eye.svg\" alt=\"View\"></a>";
 
-                if ($role === 'admin') {
+                if (in_array($role, ['admin', 'sales'], true)) {
                     echo "<a class='me-3' href='quotation_edit.php?id={$row['quotation_id']}' data-bs-toggle='tooltip' title='Edit'><img src=\"../../../public/assets/img/icons/edit.svg\" alt=\"Edit\"></a>
                           <a class='me-3' href='quotation_delete.php?id={$row['quotation_id']}' onclick=\"return confirm('Are you sure you want to delete this quotation?')\" data-bs-toggle='tooltip' title='Delete'><img src=\"../../../public/assets/img/icons/delete.svg\" alt=\"Delete\"></a>
                           <a class='me-3' href='quotation_print.php?id={$row['quotation_id']}' target='_blank' data-bs-toggle='tooltip' title='Print'><img src=\"../../../public/assets/img/icons/printer.svg\" alt=\"Print\"></a>";
@@ -207,5 +210,48 @@ $role = $_SESSION['user']['role'];
 <script src="../../../public/assets/plugins/sweetalert/sweetalerts.min.js"></script>
 
 <script src="../../../public/assets/js/script.js"></script>
+<script>
+$(function () {
+  const selectAll = $('#select-all');
+  const deleteButton = $('#delete-selected-quotations');
+
+  function updateQuotationSelection() {
+    const checked = $('.quotation-checkbox:checked').length;
+    deleteButton.prop('disabled', checked === 0);
+    selectAll.prop('checked', $('.quotation-checkbox').length > 0 && checked === $('.quotation-checkbox').length);
+  }
+
+  selectAll.on('change', function () {
+    $('.quotation-checkbox').prop('checked', this.checked);
+    updateQuotationSelection();
+  });
+  $(document).on('change', '.quotation-checkbox', updateQuotationSelection);
+
+  deleteButton.on('click', function () {
+    const quotationIds = $('.quotation-checkbox:checked').map(function () { return this.value; }).get();
+    if (!quotationIds.length) {
+      alert('Please select at least one quotation.');
+      return;
+    }
+    if (!confirm('Delete the selected quotations? Finalized quotations will be skipped.')) {
+      return;
+    }
+
+    deleteButton.prop('disabled', true);
+    $.ajax({
+      url: '/api/delete_quotations.php',
+      type: 'POST',
+      data: { quotation_ids: quotationIds },
+      dataType: 'json'
+    }).done(function (response) {
+      alert(response.message || 'Bulk delete completed.');
+      window.location.reload();
+    }).fail(function (xhr) {
+      alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to delete selected quotations.');
+      updateQuotationSelection();
+    });
+  });
+});
+</script>
 </body>
 </html>

@@ -35,6 +35,73 @@ $selected_customer = $_GET['new_customer'] ?? '';
         padding-bottom: 8px;
         border-bottom: 2px solid #5dade2;
     }
+      .customer-section {
+        background: #fff;
+        border: 1px solid #e9ecef;
+        box-shadow: 0 3px 14px rgba(30, 90, 168, 0.06);
+      }
+      .customer-section .form-section-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: #1E5AA8;
+        border-bottom-color: #d6eaf5;
+      }
+      .customer-section .form-section-title::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        background: #F08A2E;
+        border-radius: 50%;
+      }
+      .customer-section .form-group { margin-bottom: 18px; }
+      .customer-section .customer-field { padding-left: 12px; padding-right: 12px; }
+      .customer-section label {
+        display: block;
+        margin-bottom: 7px;
+        color: #344054;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: .3px;
+        text-transform: uppercase;
+      }
+      .customer-section .form-control {
+        min-height: 42px;
+        border-color: #d9e2ec;
+        border-radius: 6px;
+        color: #2c3e50;
+      }
+      .customer-section .form-control[readonly] {
+        background: #f7f9fb;
+        color: #475467;
+        cursor: default;
+      }
+      .customer-selector {
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .customer-selector select { flex: 1; }
+      .customer-selector .add-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        min-width: 42px;
+        border-radius: 6px;
+        background: #F08A2E;
+        transition: background .2s ease, transform .2s ease;
+      }
+      .customer-selector .add-icon:hover {
+        background: #d97520;
+        transform: translateY(-1px);
+      }
+      .customer-selector .add-icon img { width: 18px; height: 18px; }
+      .customer-section textarea.form-control { min-height: 76px; resize: vertical; }
+      @media (max-width: 575px) {
+        .customer-section { padding: 16px; }
+        .customer-selector .add-icon { width: 40px; min-width: 40px; }
+      }
     .required-field {
         color: #e74c3c;
     }
@@ -150,15 +217,14 @@ $selected_customer = $_GET['new_customer'] ?? '';
           <form action="quotation_save.php" method="post" id="quotationForm">
 
             <!-- Customer Information -->
-            <div class="form-section">
+            <div class="form-section customer-section">
               <div class="form-section-title">Customer Information</div>
               <div class="row">
                 <!-- Customer Dropdown with + icon -->
-                <div class="col-lg-4 col-sm-6 col-12">
+                <div class="col-lg-6 col-md-6 col-12 customer-field">
                   <div class="form-group">
                     <label>Customer Name <span class="required-field">*</span></label>
-                    <div class="row">
-                      <div class="col-lg-10 col-sm-10 col-10">
+                    <div class="customer-selector">
                         <select name="client_id" class="form-control" id="customer_select" required>
                           <option value="">Select Customer</option>
                           <?php
@@ -171,47 +237,44 @@ $selected_customer = $_GET['new_customer'] ?? '';
                           }
                           ?>
                         </select>
-                      </div>
-                      <div class="col-lg-2 col-sm-2 col-2 ps-0">
                         <div class="add-icon">
-                          <a href="../customers/add_customer.php">
+                          <a href="../customers/add_customer.php" aria-label="Add new customer">
                             <img src="<?= $assets_path ?>img/icons/plus1.svg" alt="Add" title="Add New Customer">
                           </a>
                         </div>
-                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div class="col-lg-4 col-sm-6 col-12">
+                <div class="col-lg-6 col-md-6 col-12 customer-field">
                   <div class="form-group">
                     <label>Phone</label>
                     <input type="text" name="client_phone" id="client_phone" class="form-control" readonly>
                   </div>
                 </div>
 
-                <div class="col-lg-4 col-sm-6 col-12">
+                <div class="col-lg-6 col-md-6 col-12 customer-field">
                   <div class="form-group">
                     <label>Company</label>
                     <input type="text" name="client_company" id="client_company" class="form-control" readonly>
                   </div>
                 </div>
 
-                <div class="col-lg-4 col-sm-6 col-12">
+                <div class="col-lg-6 col-md-6 col-12 customer-field">
                   <div class="form-group">
                     <label>Contact Person</label>
                     <input type="text" name="contact_person" id="contact_person" class="form-control" readonly>
                   </div>
                 </div>
 
-                <div class="col-lg-8 col-sm-6 col-12">
+                <div class="col-lg-12 col-12 customer-field">
                   <div class="form-group">
                     <label>Address</label>
                     <textarea name="client_address" id="client_address" class="form-control" readonly></textarea>
                   </div>
                 </div>
 
-                <div class="col-lg-12">
+                <div class="col-lg-12 col-12 customer-field">
                   <div class="form-group">
                     <label>Additional Info</label>
                     <textarea name="additional_info" id="additional_info" class="form-control" readonly></textarea>
@@ -253,9 +316,7 @@ $selected_customer = $_GET['new_customer'] ?? '';
                             }
                           ?>
                         </select>
-                        <div class="addonset">
-                          <img src="<?= $assets_path ?>img/icons/scanners.svg" alt="Scan">
-                        </div>
+                        
                       </div>
                       <!-- Stock: tracked internally for validation, not shown to the user -->
                       <input type="hidden" class="stock_display">
@@ -413,7 +474,7 @@ $(document).on('change', '.product_select', function () {
     return;
   }
 
-  $.getJSON('/api/get_price.php', { product_id: productId }, function (data) {
+  $.getJSON('/api/get_product_details.php', { product_id: productId }, function (data) {
     // Expected response: { rate: "123.00", calculation_mode: "Per Piece", stock: 45 }
     const basePrice = parseFloat(data.rate) || 0;
     const stock = parseFloat(data.stock) || 0;

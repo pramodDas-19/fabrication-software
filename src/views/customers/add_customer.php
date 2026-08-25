@@ -14,11 +14,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $name = $conn->real_escape_string($_POST['name']);
     $phone = $conn->real_escape_string($_POST['phone']);
     $company = $conn->real_escape_string($_POST['company']);
+    $contact_person = $conn->real_escape_string($_POST['contact_person'] ?? '');
     $address = $conn->real_escape_string($_POST['address']);
     $info = $conn->real_escape_string($_POST['additional_info']);
 
-    $sql = "INSERT INTO customers (name, phone, company, address, additional_info)
-            VALUES ('$name', '$phone', '$company','$address', '$info')";
+        $sql = "INSERT INTO customers (name, phone, company, contact_person, address, additional_info)
+          VALUES ('$name', '$phone', '$company', '$contact_person', '$address', '$info')";
 
     if ($conn->query($sql)) {
         $new_id = $conn->insert_id();
@@ -33,9 +34,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="en">
 <head>
     <style>
-        .quantity-selector input {
-  width: 60px;
-}
+    .customer-form-card { max-width: 960px; margin: 0 auto; border: 1px solid #e9ecef; border-radius: 14px; box-shadow: 0 4px 20px rgba(16,24,40,.08); overflow: hidden; }
+    .customer-form-header { padding: 24px 30px; background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%); color: #fff; }
+    .customer-form-header h5 { margin: 0 0 5px; color: #fff; font-size: 22px; font-weight: 700; }
+    .customer-form-header p { margin: 0; color: rgba(255,255,255,.85); font-size: 13px; }
+    .customer-form-body { padding: 30px; }
+    .customer-form-section { margin-bottom: 24px; padding: 20px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; }
+    .customer-form-section h6 { margin: 0 0 18px; padding-bottom: 10px; border-bottom: 1px solid #d6eaf5; color: #1E5AA8; font-size: 16px; font-weight: 700; }
+    .customer-form-section label { display: block; margin-bottom: 7px; color: #344054; font-size: 12px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+    .customer-form-section .form-control { min-height: 42px; border-color: #d9e2ec; border-radius: 6px; }
+    .customer-form-section textarea.form-control { min-height: 86px; resize: vertical; }
+    .customer-required { color: #e74c3c; }
+    .customer-form-actions { text-align: right; }
+    .customer-form-actions .btn { min-width: 130px; margin-left: 8px; }
+    @media (max-width: 575px) { .customer-form-body { padding: 18px; } .customer-form-header { padding: 20px; } .customer-form-section { padding: 16px; } .customer-form-actions { text-align: left; } .customer-form-actions .btn { margin: 0 8px 0 0; } }
 
     </style>
 <?php include __DIR__ . '/../partials/head.php';?>
@@ -60,17 +72,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-body">
+      <div class="customer-form-card">
+        <div class="customer-form-header">
+          <h5>Customer Information</h5>
+          <p>Add the customer and billing contact details below.</p>
+        </div>
+        <div class="customer-form-body">
           <?php if (!empty($error)): ?>
             <div class="alert alert-danger"><?= $error ?></div>
           <?php endif; ?>
 
           <form method="post">
-            <div class="row">
+            <div class="customer-form-section">
+              <h6>Basic Details</h6>
+              <div class="row">
               <div class="col-md-6">
                 <div class="form-group">
-                  <label>Customer Name</label>
+                  <label>Customer Name <span class="customer-required">*</span></label>
                   <input type="text" name="name" class="form-control" required>
                 </div>
               </div>
@@ -80,6 +98,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   <input type="text" name="phone" class="form-control" required>
                 </div>
               </div>
+              </div>
+            </div>
+            <div class="customer-form-section">
+              <h6>Contact Details</h6>
+              <div class="row">
               <div class="col-md-6">
                 <div class="form-group">
                   <label>Company</label>
@@ -98,15 +121,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   <textarea name="address" class="form-control" rows="2"></textarea>
                 </div>
               </div>
+              </div>
+            </div>
+            <div class="customer-form-section">
+              <h6>Additional Information</h6>
+              <div class="row">
               <div class="col-md-12">
                 <div class="form-group">
                   <label>Additional Info</label>
                   <textarea name="additional_info" class="form-control" rows="2"></textarea>
                 </div>
               </div>
+              </div>
+            </div>
+            <div class="customer-form-actions">
               <div class="col-12">
-                <button type="submit" class="btn btn-success">Save Customer</button>
-                <a href="../quotations/create_quotation.php" class="btn btn-secondary">Cancel</a>
+                <button type="submit" class="btn btn-submit">Save Customer</button>
+                <a href="customer_list.php" class="btn btn-cancel">Cancel</a>
               </div>
             </div>
           </form>

@@ -1,5 +1,5 @@
 <?php
-include '../src/config/db.php';
+include __DIR__ . '/../src/config/db.php';
 
 // Set proper headers
 header('Content-Type: application/json');
@@ -14,7 +14,7 @@ try {
         $id = (int)$_GET['id'];
         
         // Use prepared statement for security
-        $stmt = $conn->prepare("SELECT phone, company, address, additional_info FROM customers WHERE id = ?");
+        $stmt = $conn->prepare("SELECT phone, company, contact_person, address, additional_info FROM customers WHERE id = ?");
         
         if ($stmt) {
             $stmt->bind_param("i", $id);
@@ -28,6 +28,7 @@ try {
                 $response = array(
                     "phone" => isset($data['phone']) ? $data['phone'] : '',
                     "company" => isset($data['company']) ? $data['company'] : '',
+                    "contact_person" => isset($data['contact_person']) ? $data['contact_person'] : '',
                     "address" => isset($data['address']) ? $data['address'] : '',
                     "additional_info" => isset($data['additional_info']) ? $data['additional_info'] : ''
                 );
@@ -38,6 +39,7 @@ try {
                 $response = array(
                     "phone" => '',
                     "company" => '',
+                    "contact_person" => '',
                     "address" => '',
                     "additional_info" => ''
                 );

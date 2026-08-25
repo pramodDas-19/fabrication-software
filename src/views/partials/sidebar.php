@@ -47,9 +47,10 @@ function lg_active($targetPage, $current) {
 /* Which accordion should be expanded on load — computed for every role,
    not just admin, so the active page is never hidden inside a closed menu. */
 $purchaseOpen = in_array($current, ['inventory.php', 'purchase_entry.php']);
-$stockOpen    = in_array($current, ['categorylist.php', 'warehouse_locations.php']);
+  $stockOpen    = in_array($current, ['stock_list.php', 'categorylist.php', 'warehouse_locations.php']);
 $productOpen  = in_array($current, ['addcategorydetails.php', 'productlist.php', 'categories.php', 'add_product.php', 'product_card.php']);
 $peopleOpen   = in_array($current, ['adduser.php', 'userlists.php']);
+$customerOpen = in_array($current, ['add_customer.php', 'customer_list.php']);
 $quoteOpen    = in_array($current, ['create_quotation.php', 'quotationlist.php']);
 $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php']);
 ?>
@@ -438,8 +439,8 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
              class="sidebar-link <?php echo lg_active('warehouse_locations.php', $current); ?>">
             Warehouse Locations
           </a>
-          <a href="<?= $view_path ?>products/categorylist.php"
-             class="sidebar-link <?php echo lg_active('categorylist.php', $current); ?>">
+           <a href="<?= $view_path ?>inventory/stock_list.php"
+             class="sidebar-link <?php echo lg_active('stock_list.php', $current); ?>">
             Stock List
           </a>
         </div>
@@ -477,7 +478,32 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
         </div>
       </div>
     </div>
-
+    <!--Quotations-->
+     <div class="sidebar-section">
+      <div class="sidebar-menu <?php echo $quoteOpen ? 'open' : ''; ?>">
+        <button type="button" class="sidebar-menu-btn">
+          <div class="sidebar-menu-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <rect x="3" y="4" width="18" height="16" rx="2"/>
+              <path d="M8 9h8"/>
+              <path d="M8 14h5"/>
+            </svg>
+            <span>Quotation</span>
+          </div>
+          <span class="sidebar-arrow">&#9656;</span>
+        </button>
+        <div class="sidebar-submenu">
+          <a href="<?= $view_path ?>quotations/create_quotation.php"
+             class="sidebar-link <?php echo lg_active('create_quotation.php', $current); ?>">
+            Add Quotation
+          </a>
+          <a href="<?= $view_path ?>quotations/quotation_list.php"
+             class="sidebar-link <?php echo lg_active('quotation_list.php', $current); ?>">
+            Quotation List
+          </a>
+        </div>
+      </div>
+    </div>
     <!-- People -->
     <div class="sidebar-section">
       <div class="sidebar-menu <?php echo $peopleOpen ? 'open' : ''; ?>">
@@ -531,23 +557,40 @@ $invoiceOpen  = in_array($current, ['invoiceapproved.php', 'invoicereport.php'])
              class="sidebar-link <?php echo lg_active('create_quotation.php', $current); ?>">
             Add Quotation
           </a>
-          <a href="<?= $view_path ?>quotations/quotationlist.php"
-             class="sidebar-link <?php echo lg_active('quotationlist.php', $current); ?>">
+          <a href="<?= $view_path ?>quotations/quotation_list.php"
+             class="sidebar-link <?php echo lg_active('quotation_list.php', $current); ?>">
             Quotation List
           </a>
         </div>
       </div>
     </div>
 
-    <!-- Follow-ups -->
+    <!-- Customers -->
     <div class="sidebar-section">
-      <a href="#" class="sidebar-link">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <circle cx="12" cy="12" r="9"/>
-          <path d="M12 7v5l3.2 3.2"/>
-        </svg>
-        <span>Follow-ups</span>
-      </a>
+      <div class="sidebar-menu <?php echo $customerOpen ? 'open' : ''; ?>">
+        <button type="button" class="sidebar-menu-btn">
+          <div class="sidebar-menu-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <circle cx="9" cy="8" r="3"/>
+              <path d="M3 20c0-3 2.5-5 6-5s6 2 6 5"/>
+              <path d="M16 11a3 3 0 1 0 0-6"/>
+              <path d="M17 15c2.5.3 4 2 4 5"/>
+            </svg>
+            <span>Customers</span>
+          </div>
+          <span class="sidebar-arrow">&#9656;</span>
+        </button>
+        <div class="sidebar-submenu">
+          <a href="<?= $view_path ?>customers/add_customer.php"
+             class="sidebar-link <?php echo lg_active('add_customer.php', $current); ?>">
+            Add Customer
+          </a>
+          <a href="<?= $view_path ?>customers/customer_list.php"
+             class="sidebar-link <?php echo lg_active('customer_list.php', $current); ?>">
+            Customer List
+          </a>
+        </div>
+      </div>
     </div>
 
     <?php } ?>

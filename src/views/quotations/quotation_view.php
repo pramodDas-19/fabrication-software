@@ -1,4 +1,8 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
 include __DIR__ . '/../../config/db.php';
 
 if (!isset($_GET['id'])) {
@@ -8,9 +12,11 @@ if (!isset($_GET['id'])) {
 $quotation_id = intval($_GET['id']);
 
 $sql = $conn->query("
-SELECT *
-FROM quotations
-WHERE quotation_id='$quotation_id'
+SELECT q.*, c.name AS client_name, c.phone AS client_phone,
+       c.company AS client_company, c.contact_person, c.address AS client_address
+FROM quotations q
+LEFT JOIN customers c ON c.id = q.customer_id
+WHERE q.id='$quotation_id'
 ");
 
 if (!$sql || $sql->num_rows == 0){
@@ -33,6 +39,54 @@ WHERE qi.quotation_id='$quotation_id'
 <!DOCTYPE html>
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php';?>
+<style>
+    .quotation-card-container { max-width: 1100px; margin: 0 auto; padding: 20px; }
+    .quotation-card { overflow: hidden; background: #fff; border: 2px solid #e9ecef; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,.08); }
+    .quotation-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 24px 32px; background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%); color: #fff; }
+    .quotation-card-header h1 { margin: 0 0 8px; color: #fff; font-size: 28px; font-weight: 700; }
+    .quotation-card-header p { margin: 0; color: rgba(255,255,255,.9); font-size: 14px; }
+    .quotation-card-header .quotation-number { margin-top: 14px; font-size: 13px; letter-spacing: .5px; }
+    .quotation-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .quotation-actions .btn { min-width: 82px; }
+    .quotation-card-body { padding: 32px; }
+    .quotation-meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin-bottom: 28px; }
+    .quotation-meta-item, .customer-panel, .products-panel, .totals-panel { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; }
+    .quotation-meta-item { padding: 16px 18px; }
+    .quotation-meta-item .meta-label, .customer-item .meta-label { display: block; color: #6c757d; font-size: 12px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+    .quotation-meta-item .meta-value { display: block; margin-top: 6px; color: #1d2939; font-size: 17px; font-weight: 600; }
+    .quotation-meta-item.total .meta-value { color: #16845b; }
+    .customer-panel, .products-panel { padding: 20px; margin-bottom: 24px; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .section-heading h5 { margin: 0; color: #1E5AA8; font-size: 16px; font-weight: 700; }
+    .section-heading span { color: #98a2b3; font-size: 12px; }
+    .customer-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 24px; }
+    .customer-item.address { grid-column: span 2; }
+    .customer-item p { margin: 5px 0 0; color: #344054; font-size: 14px; line-height: 1.5; word-break: break-word; }
+    .quotation-table { margin: 0; min-width: 760px; }
+    .quotation-table thead th { padding: 12px 14px; background: #ebf5fb; border-bottom: 1px solid #d6eaf5; color: #1a5276; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+    .quotation-table tbody td { padding: 14px; color: #344054; vertical-align: middle; }
+    .quotation-table tbody tr:last-child td { border-bottom: 0; }
+    .quotation-table .product-name { color: #1d2939; font-weight: 600; }
+    .quotation-table .adjustment { color: #16704d; font-weight: 600; }
+    .quotation-table .adjustment.negative { color: #c0392b; }
+    .quotation-bottom { display: flex; justify-content: flex-end; }
+    .totals-panel { width: min(100%, 390px); padding: 20px 22px; }
+    .total-line { display: flex; justify-content: space-between; gap: 20px; padding: 10px 0; color: #667085; font-size: 14px; border-bottom: 1px solid #eef1f4; }
+    .total-line strong { color: #344054; font-weight: 600; }
+    .total-line.grand { margin-top: 6px; padding-top: 15px; border-bottom: 0; color: #1d2939; font-size: 16px; }
+    .total-line.grand strong { color: #16845b; font-size: 19px; }
+    @media (max-width: 767px) {
+        .quotation-card-header { padding: 20px 24px; flex-direction: column; }
+        .quotation-card-body { padding: 24px; }
+        .quotation-meta, .customer-grid { grid-template-columns: 1fr 1fr; }
+        .customer-item.address { grid-column: span 2; }
+        .customer-panel, .products-panel { padding: 16px; }
+    }
+    @media (max-width: 480px) {
+        .quotation-meta, .customer-grid { grid-template-columns: 1fr; }
+        .customer-item.address { grid-column: auto; }
+    }
+</style>
 <body>
 <div id="global-loader">
 <div class="whirly-loader"> </div>
@@ -47,96 +101,51 @@ WHERE qi.quotation_id='$quotation_id'
 
 <div class="content">
 
-<div class="page-header">
-<div class="page-title">
-<h4>Quotation Details</h4>
-<h6>View Quotation</h6>
+<div class="quotation-card-container">
+<div class="quotation-card">
+<div class="quotation-card-header">
+<div>
+<h1>Quotation Details</h1>
+<p>Customer quotation summary and product breakdown</p>
+<p class="quotation-number">QTN-<?php echo str_pad($quotation_id,4,'0',STR_PAD_LEFT); ?></p>
 </div>
-
-<div class="page-btn">
+<div class="quotation-actions">
 <a href="quotation_print.php?id=<?php echo $quotation_id; ?>"
-class="btn btn-primary" target="_blank">
+class="btn btn-light" target="_blank">
 Print
 </a>
 
 <a href="quotation_list.php"
-class="btn btn-secondary">
+class="btn btn-outline-light">
 Back
 </a>
 </div>
 </div>
 
-<div class="card">
-<div class="card-body">
-
-<div class="row">
-
-<div class="col-lg-3">
-<label><b>Quotation No</b></label>
-<p>QTN-<?php echo str_pad($quotation_id,4,'0',STR_PAD_LEFT); ?></p>
+<div class="quotation-card-body">
+<div class="quotation-meta">
+<div class="quotation-meta-item"><span class="meta-label">Quotation No</span><span class="meta-value">QTN-<?php echo str_pad($quotation_id,4,'0',STR_PAD_LEFT); ?></span></div>
+<div class="quotation-meta-item"><span class="meta-label">Date</span><span class="meta-value"><?php echo date('d-m-Y',strtotime($q['created_at'])); ?></span></div>
+<div class="quotation-meta-item"><span class="meta-label">Status</span><span class="meta-value"><?php echo $q['status']==='final' ? '<span class="badge bg-success">Final</span>' : '<span class="badge bg-warning text-dark">Draft</span>'; ?></span></div>
+<div class="quotation-meta-item total"><span class="meta-label">Grand Total</span><span class="meta-value">₹ <?php echo number_format($q['grand_total'],2); ?></span></div>
 </div>
 
-<div class="col-lg-3">
-<label><b>Date</b></label>
-<p><?php echo date('d-m-Y',strtotime($q['created_at'])); ?></p>
+<div class="customer-panel">
+<div class="section-heading"><h5>Customer Information</h5><span>Billing contact</span></div>
+<div class="customer-grid">
+<div class="customer-item"><span class="meta-label">Customer Name</span><p><?php echo htmlspecialchars($q['client_name'] ?? ''); ?></p></div>
+<div class="customer-item"><span class="meta-label">Company</span><p><?php echo htmlspecialchars($q['client_company'] ?? ''); ?></p></div>
+<div class="customer-item"><span class="meta-label">Contact Person</span><p><?php echo htmlspecialchars($q['contact_person'] ?? ''); ?></p></div>
+<div class="customer-item"><span class="meta-label">Phone</span><p><?php echo htmlspecialchars($q['client_phone'] ?? ''); ?></p></div>
+<div class="customer-item address"><span class="meta-label">Address</span><p><?php echo htmlspecialchars($q['client_address'] ?? ''); ?></p></div>
+</div>
 </div>
 
-<div class="col-lg-3">
-<label><b>Status</b></label>
-
-<p>
-
-<?php
-
-if($q['status']=="final"){
-echo "<span class='badge bg-success'>Final</span>";
-}else{
-echo "<span class='badge bg-warning text-dark'>Draft</span>";
-}
-
-?>
-
-</p>
-
-</div>
-
-<div class="col-lg-3">
-<label><b>Grand Total</b></label>
-
-<p>
-₹ <?php echo number_format($q['grand_total'],2); ?>
-</p>
-
-</div>
-
-</div>
-
-<hr>
-
-<div class="row">
-
-<div class="col-lg-4">
-<label><b>Customer Name</b></label>
-<p><?php echo $q['client_name']; ?></p>
-</div>
-
-<div class="col-lg-4">
-<label><b>Phone</b></label>
-<p><?php echo $q['client_phone']; ?></p>
-</div>
-
-<div class="col-lg-4">
-<label><b>Address</b></label>
-<p><?php echo $q['client_address']; ?></p>
-</div>
-
-</div>
-
-<hr>
-
+<div class="products-panel">
+<div class="section-heading"><h5>Products & Pricing</h5><span><?php echo $item_sql ? $item_sql->num_rows : 0; ?> line items</span></div>
 <div class="table-responsive">
 
-<table class="table table-bordered">
+<table class="table quotation-table">
 
 <thead>
 
@@ -175,17 +184,17 @@ echo "<tr>
 
 <td>".$i++."</td>
 
-<td>".$row['product_name']."</td>
+<td class='product-name'>".htmlspecialchars($row['product_name'] ?? '')."</td>
 
 <td>".$row['mode']."</td>
 
 <td>".$row['quantity']."</td>
 
-<td>".number_format($row['base_price'],2)."</td>
+<td>".number_format($row['base_price'] ?? $row['rate'] ?? 0,2)."</td>
 
-<td>".number_format($row['adjustment'],2)."</td>
+<td class='adjustment ".(($row['adjustment'] ?? 0) < 0 ? 'negative' : '')."'>".(($row['adjustment'] ?? 0) > 0 ? '+' : '').number_format($row['adjustment'] ?? 0,2)."</td>
 
-<td>".number_format($row['final_price'],2)."</td>
+<td>".number_format($row['final_price'] ?? $row['rate'] ?? 0,2)."</td>
 
 <td>".number_format($row['amount'],2)."</td>
 
@@ -200,75 +209,19 @@ echo "<tr>
 </table>
 
 </div>
+</div>
 
-<br>
-
-<div class="row justify-content-end">
-
-<div class="col-lg-4">
-
-<table class="table table-bordered">
-
-<tr>
-
-<th>Items Subtotal</th>
-
-<td>
-₹ <?php echo number_format($q['items_subtotal'],2); ?>
-</td>
-
-</tr>
-
-<tr>
-
-<th>Margin %</th>
-
-<td>
-<?php echo number_format($q['margin_percent'],2); ?> %
-</td>
-
-</tr>
-
-<tr>
-
-<th>Discount %</th>
-
-<td>
-<?php echo number_format($q['discount_percent'],2); ?> %
-</td>
-
-</tr>
-
-<tr class="table-success">
-
-<th>Grand Total</th>
-
-<td>
-
-<strong>
-
-₹ <?php echo number_format($q['grand_total'],2); ?>
-
-</strong>
-
-</td>
-
-</tr>
-
-</table>
-
+<div class="quotation-bottom">
+<div class="totals-panel">
+<div class="total-line"><span>Items Subtotal</span><strong>₹ <?php echo number_format($q['total_amount'] ?? 0,2); ?></strong></div>
+<div class="total-line"><span>Margin (<?php echo number_format($q['margin_percent'] ?? 0,2); ?>%)</span><strong>+ ₹ <?php echo number_format(($q['total_amount'] ?? 0) * (($q['margin_percent'] ?? 0) / 100),2); ?></strong></div>
+<div class="total-line"><span>Discount (<?php echo number_format($q['discount_percent'] ?? 0,2); ?>%)</span><strong>- ₹ <?php echo number_format(($q['total_amount'] ?? 0) * (($q['discount_percent'] ?? 0) / 100),2); ?></strong></div>
+<div class="total-line grand"><span>Grand Total</span><strong>₹ <?php echo number_format($q['grand_total'],2); ?></strong></div>
+</div>
 </div>
 
 </div>
-
 </div>
-
-</div>
-
-</div>
-
-</div>
-
 </div>
 
 <script src="../../../public/assets/js/jquery-3.6.0.min.js"></script>

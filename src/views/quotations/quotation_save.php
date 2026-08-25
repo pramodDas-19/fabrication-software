@@ -137,6 +137,8 @@ try {
         quotation_number,
         status,
         total_amount,
+        margin_percent,
+        discount_percent,
         grand_total,
         created_at
     )
@@ -146,6 +148,8 @@ try {
         'QUO-" . time() . "',
         '$status',
         '$items_subtotal',
+        '$margin',
+        '$discount',
         '$grand_total',
         DATETIME('now')
     )";
@@ -168,6 +172,9 @@ try {
                 product_id,
                 mode,
                 quantity,
+                base_price,
+                adjustment,
+                final_price,
                 rate,
                 total,
                 amount
@@ -178,6 +185,9 @@ try {
                 '{$item['product_id']}',
                 '{$item['mode']}',
                 '{$item['qty']}',
+                '{$item['base_price']}',
+                '{$item['adjustment']}',
+                '{$item['final_price']}',
                 '{$item['final_price']}',
                 '{$item['amount']}',
                 '{$item['amount']}'

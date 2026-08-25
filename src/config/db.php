@@ -163,6 +163,7 @@ class SQLiteDB extends mysqli {
                 name TEXT,
                 phone TEXT,
                 company TEXT,
+                contact_person TEXT,
                 address TEXT,
                 additional_info TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -233,6 +234,8 @@ class SQLiteDB extends mysqli {
                 quotation_number TEXT,
                 quotation_date DATE,
                 total_amount REAL,
+                margin_percent REAL DEFAULT 0,
+                discount_percent REAL DEFAULT 0,
                 grand_total REAL,
                 status TEXT DEFAULT 'pending',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -246,6 +249,9 @@ class SQLiteDB extends mysqli {
                 quantity INTEGER,
                 weight REAL,
                 size TEXT,
+                base_price REAL,
+                adjustment REAL DEFAULT 0,
+                final_price REAL,
                 rate REAL,
                 total REAL,
                 amount REAL,
@@ -338,6 +344,52 @@ class SQLiteDB extends mysqli {
                     $this->setError($e->getMessage());
                 }
             }
+        }
+
+        // Migration check for quotation item pricing columns
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(quotation_items)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            $extraCols = [
+                'base_price' => 'REAL',
+                'adjustment' => 'REAL DEFAULT 0',
+                'final_price' => 'REAL'
+            ];
+            foreach ($extraCols as $colName => $colType) {
+                if (!in_array($colName, $existingCols, true)) {
+                    $this->pdo->exec("ALTER TABLE quotation_items ADD COLUMN $colName $colType");
+                }
+            }
+        } catch (PDOException $e) {
+            // Ignore if columns already exist
+        }
+
+        // Migration check for quotation total adjustment columns
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(quotations)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            $extraCols = [
+                'margin_percent' => 'REAL DEFAULT 0',
+                'discount_percent' => 'REAL DEFAULT 0'
+            ];
+            foreach ($extraCols as $colName => $colType) {
+                if (!in_array($colName, $existingCols, true)) {
+                    $this->pdo->exec("ALTER TABLE quotations ADD COLUMN $colName $colType");
+                }
+            }
+        } catch (PDOException $e) {
+            // Ignore if columns already exist
+        }
+
+        // Migration check for contact_person column on customers table
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(customers)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            if (!in_array('contact_person', $existingCols, true)) {
+                $this->pdo->exec("ALTER TABLE customers ADD COLUMN contact_person TEXT");
+            }
+        } catch (PDOException $e) {
+            // Ignore if column already exists
         }
 
         // Migration check for location_code column on products table
