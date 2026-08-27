@@ -381,6 +381,37 @@ class SQLiteDB extends mysqli {
             // Ignore if columns already exist
         }
 
+        // Migration check for invoice terms columns on purchase_invoices table
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(purchase_invoices)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            $extraCols = [
+                'payment_terms' => 'TEXT',
+                'due_date' => 'DATE',
+                'tax_rate' => 'REAL DEFAULT 0',
+                'discount' => 'REAL DEFAULT 0',
+                'net_amount' => 'REAL DEFAULT 0'
+            ];
+            foreach ($extraCols as $colName => $colType) {
+                if (!in_array($colName, $existingCols, true)) {
+                    $this->pdo->exec("ALTER TABLE purchase_invoices ADD COLUMN $colName $colType");
+                }
+            }
+        } catch (PDOException $e) {
+            // Ignore if columns already exist
+        }
+
+        // Migration check for created_by column on quotations table (tracks which user created it)
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(quotations)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            if (!in_array('created_by', $existingCols, true)) {
+                $this->pdo->exec("ALTER TABLE quotations ADD COLUMN created_by INTEGER REFERENCES users(id)");
+            }
+        } catch (PDOException $e) {
+            // Ignore if column already exists
+        }
+
         // Migration check for contact_person column on customers table
         try {
             $cols = $this->pdo->query("PRAGMA table_info(customers)")->fetchAll(PDO::FETCH_ASSOC);
@@ -454,7 +485,7 @@ class SQLiteDB extends mysqli {
 
         // Seed default admin user
         try {
-            $this->pdo->exec("INSERT OR IGNORE INTO users (email, password, role) VALUES ('admin@example.com', '0192023a7bbd73250516f069df18b500', 'admin')");
+            $this->pdo->exec("INSERT OR IGNORE INTO users (name, email, password, role) VALUES ('Admin', 'admin@example.com', '0192023a7bbd73250516f069df18b500', 'admin')");
         } catch (PDOException $e) {
             $this->setError($e->getMessage());
         }

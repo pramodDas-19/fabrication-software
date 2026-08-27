@@ -1,10 +1,20 @@
 <?php
+if (session_status() == PHP_SESSION_NONE) {
+    session_start();
+}
 include __DIR__ . '/../../config/db.php';
+
+if (!isset($_SESSION['user']) || !isset($_SESSION['user']['id'])) {
+    echo "Unauthorized access.";
+    exit;
+}
 
 if ($_SERVER['REQUEST_METHOD'] != 'POST') {
     header("Location: quotation_create.php");
     exit;
 }
+
+$created_by = (int)$_SESSION['user']['id'];
 
 $conn->begin_transaction();
 
@@ -140,6 +150,7 @@ try {
         margin_percent,
         discount_percent,
         grand_total,
+        created_by,
         created_at
     )
     VALUES
@@ -151,6 +162,7 @@ try {
         '$margin',
         '$discount',
         '$grand_total',
+        '$created_by',
         DATETIME('now')
     )";
 

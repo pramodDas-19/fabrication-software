@@ -13,9 +13,11 @@ $quotation_id = intval($_GET['id']);
 
 $sql = $conn->query("
 SELECT q.*, c.name AS client_name, c.phone AS client_phone,
-       c.company AS client_company, c.contact_person, c.address AS client_address
+       c.company AS client_company, c.contact_person, c.address AS client_address,
+       COALESCE(NULLIF(u.name, ''), u.email) AS created_by_name
 FROM quotations q
 LEFT JOIN customers c ON c.id = q.customer_id
+LEFT JOIN users u ON u.id = q.created_by
 WHERE q.id='$quotation_id'
 ");
 
@@ -49,7 +51,7 @@ WHERE qi.quotation_id='$quotation_id'
     .quotation-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .quotation-actions .btn { min-width: 82px; }
     .quotation-card-body { padding: 32px; }
-    .quotation-meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin-bottom: 28px; }
+    .quotation-meta { display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; margin-bottom: 28px; }
     .quotation-meta-item, .customer-panel, .products-panel, .totals-panel { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; }
     .quotation-meta-item { padding: 16px 18px; }
     .quotation-meta-item .meta-label, .customer-item .meta-label { display: block; color: #6c757d; font-size: 12px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
@@ -128,6 +130,7 @@ Back
 <div class="quotation-meta-item"><span class="meta-label">Date</span><span class="meta-value"><?php echo date('d-m-Y',strtotime($q['created_at'])); ?></span></div>
 <div class="quotation-meta-item"><span class="meta-label">Status</span><span class="meta-value"><?php echo $q['status']==='final' ? '<span class="badge bg-success">Final</span>' : '<span class="badge bg-warning text-dark">Draft</span>'; ?></span></div>
 <div class="quotation-meta-item total"><span class="meta-label">Grand Total</span><span class="meta-value">₹ <?php echo number_format($q['grand_total'],2); ?></span></div>
+<div class="quotation-meta-item"><span class="meta-label">Created By</span><span class="meta-value"><?php echo htmlspecialchars($q['created_by_name'] ?? 'Unknown'); ?></span></div>
 </div>
 
 <div class="customer-panel">

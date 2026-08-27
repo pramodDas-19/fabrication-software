@@ -860,6 +860,14 @@ unset($inv);
             <div class="label">Delivery Notes</div>
             <div class="val" id="modalDelivery">-</div>
           </div>
+          <div class="inv-detail-cell">
+            <div class="label">Payment Terms</div>
+            <div class="val" id="modalPaymentTerms">-</div>
+          </div>
+          <div class="inv-detail-cell">
+            <div class="label">Due Date</div>
+            <div class="val" id="modalDueDate">-</div>
+          </div>
         </div>
 
         <!-- Items Table -->
@@ -893,6 +901,14 @@ unset($inv);
             <div class="d-flex justify-content-between mb-1" style="font-size: 13px;">
               <span class="text-muted">Total Weight:</span>
               <strong id="modalSummaryWeight">0.00 kg</strong>
+            </div>
+            <div class="d-flex justify-content-between mb-1" style="font-size: 13px;">
+              <span class="text-muted">Tax Rate:</span>
+              <strong id="modalTaxRate">-</strong>
+            </div>
+            <div class="d-flex justify-content-between mb-1" style="font-size: 13px;">
+              <span class="text-muted">Discount:</span>
+              <strong id="modalDiscount">₹0.00</strong>
             </div>
             <hr class="my-2">
             <div class="d-flex justify-content-between align-items-center">
@@ -979,6 +995,8 @@ function openInvoiceModal(invoiceId) {
   document.getElementById('modalDriver').textContent = inv.driver_name || '-';
   document.getElementById('modalContact').textContent = inv.driver_contact || '-';
   document.getElementById('modalDelivery').textContent = inv.delivery_details || '-';
+  document.getElementById('modalPaymentTerms').textContent = (inv.payment_terms && inv.payment_terms !== '-') ? inv.payment_terms : '-';
+  document.getElementById('modalDueDate').textContent = inv.due_date || '-';
 
   // Items table
   const tbody = document.getElementById('modalItemsTbody');
@@ -1019,6 +1037,12 @@ function openInvoiceModal(invoiceId) {
   const grandFinal = parseFloat(inv.grand_total || inv.calc_total || totalAmount);
   document.getElementById('modalSummaryQty').textContent = totalQty + ' pcs';
   document.getElementById('modalSummaryWeight').textContent = totalWeight.toFixed(2) + ' kg';
+
+  const taxRate = parseFloat(inv.tax_rate) || 0;
+  const discountAmt = parseFloat(inv.discount) || 0;
+  document.getElementById('modalTaxRate').textContent = taxRate > 0 ? taxRate + '%' : '-';
+  document.getElementById('modalDiscount').textContent = '₹' + discountAmt.toFixed(2);
+
   document.getElementById('modalSummaryGrandTotal').textContent = '₹' + grandFinal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   document.getElementById('modalEditBtn').href = '../purchases/updatepurchase.php?id=' + inv.id;

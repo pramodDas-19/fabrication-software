@@ -201,7 +201,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
         box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.1);
     }
 
-    .form-control[readonly] {
+    .form-control[readonly], .form-control:disabled {
         background: var(--background);
         cursor: default;
     }
@@ -261,84 +261,69 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
         filter: brightness(0.9);
     }
 
-    /* Product Selection Grid */
-    .product-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-        gap: 16px;
-        margin-top: 16px;
+    /* Line item builder */
+    .line-item-card {
+        border: 1px dashed var(--border);
+        border-radius: 10px;
+        padding: 20px;
+        background: var(--background);
+        margin-bottom: 24px;
     }
 
-    .product-card {
-        border: 2px solid var(--border);
+    .line-item-info {
+        background: #ebf5fb;
+        border: 1px solid rgba(30, 90, 168, 0.2);
         border-radius: 8px;
-        padding: 16px;
-        cursor: pointer;
-        transition: all 0.2s ease;
+        padding: 10px 14px;
+        margin-bottom: 16px;
+        font-size: 13px;
+        color: var(--text);
     }
 
-    .product-card:hover {
-        border-color: var(--primary-light);
-        background: #ebf5fb;
+    .items-table-wrap {
+        overflow-x: auto;
     }
 
-    .product-card.selected {
-        border-color: var(--primary);
-        background: #ebf5fb;
-        box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.1);
+    #itemsTable, #summaryItemsTable {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
     }
 
-    .product-card h4 {
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--primary);
-        margin: 0 0 8px 0;
+    #itemsTable th, #itemsTable td,
+    #summaryItemsTable th, #summaryItemsTable td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        white-space: nowrap;
     }
 
-    .product-card p {
-        font-size: 12px;
+    #itemsTable thead th, #summaryItemsTable thead th {
+        background: var(--background);
         color: var(--text-muted);
-        margin: 4px 0;
-    }
-
-    /* Location Grid */
-    .location-grid {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 12px;
-        margin-top: 16px;
-    }
-
-    .location-card {
-        border: 2px solid var(--border);
-        border-radius: 8px;
-        padding: 16px;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        text-align: center;
-    }
-
-    .location-card:hover {
-        border-color: var(--primary-light);
-        background: #ebf5fb;
-    }
-
-    .location-card.selected {
-        border-color: var(--primary);
-        background: #ebf5fb;
-        box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.1);
-    }
-
-    .location-card .location-code {
-        font-size: 20px;
         font-weight: 700;
-        color: var(--primary);
+        font-size: 12px;
+        text-transform: uppercase;
     }
 
-    .location-card .location-desc {
+    #itemsTable tfoot td {
+        border-top: 2px solid var(--border);
+        border-bottom: none;
+    }
+
+    .btn-remove-line {
+        padding: 4px 10px;
         font-size: 12px;
-        color: var(--text-muted);
-        margin-top: 4px;
+        border-radius: 6px;
+        background: #fdecea;
+        color: var(--danger);
+        border: 1px solid rgba(231, 76, 60, 0.3);
+        cursor: pointer;
+    }
+
+    .btn-remove-line:hover {
+        background: var(--danger);
+        color: white;
     }
 
     /* Summary Card */
@@ -400,9 +385,6 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
             min-width: 80px;
             margin-bottom: 8px;
         }
-        .location-grid {
-            grid-template-columns: repeat(2, 1fr);
-        }
     }
 </style>
 
@@ -419,7 +401,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
     <div class="purchase-header">
         <h1>📦 Purchase Entry</h1>
-        <p>Stock Replenishment Workflow - Follow the steps to log new inventory</p>
+        <p>Stock Replenishment Workflow - Add one or more products received in this shipment</p>
     </div>
 
     <!-- Step Progress -->
@@ -430,38 +412,14 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
         </div>
         <div class="step-item" id="step2-indicator">
             <div class="step-circle">2</div>
-            <div class="step-label">Category</div>
+            <div class="step-label">Add Products</div>
         </div>
         <div class="step-item" id="step3-indicator">
             <div class="step-circle">3</div>
-            <div class="step-label">Sub-Category</div>
+            <div class="step-label">Review</div>
         </div>
         <div class="step-item" id="step4-indicator">
             <div class="step-circle">4</div>
-            <div class="step-label">Product</div>
-        </div>
-        <div class="step-item" id="step5-indicator">
-            <div class="step-circle">5</div>
-            <div class="step-label">Quantity</div>
-        </div>
-        <div class="step-item" id="step6-indicator">
-            <div class="step-circle">6</div>
-            <div class="step-label">Weight</div>
-        </div>
-        <div class="step-item" id="step7-indicator">
-            <div class="step-circle">7</div>
-            <div class="step-label">Cost</div>
-        </div>
-        <div class="step-item" id="step8-indicator">
-            <div class="step-circle">8</div>
-            <div class="step-label">Location</div>
-        </div>
-        <div class="step-item" id="step9-indicator">
-            <div class="step-circle">9</div>
-            <div class="step-label">Review</div>
-        </div>
-        <div class="step-item" id="step10-indicator">
-            <div class="step-circle">10</div>
             <div class="step-label">Complete</div>
         </div>
     </div>
@@ -505,7 +463,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <div class="form-row">
                         <div class="form-group">
                             <label>Invoice Total Amount (₹) <span class="required">*</span></label>
-                            <input type="number" step="0.01" name="invoice_total" id="invoiceTotalInput" class="form-control" required placeholder="Auto-calculated from material or enter total">
+                            <input type="number" step="0.01" name="invoice_total" id="invoiceTotalInput" class="form-control" required placeholder="Auto-calculated from products added or enter total">
                         </div>
                         <div class="form-group">
                             <label>Payment Terms</label>
@@ -558,216 +516,119 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     </div>
                 </div>
                 <div class="btn-group">
-                    <button type="button" class="btn btn-primary" onclick="goToStep(2)">Next: Select Category →</button>
+                    <button type="button" class="btn btn-primary" onclick="goToStep(2)">Next: Add Products →</button>
                 </div>
             </div>
         </div>
 
-        <!-- Step 2: Select Category -->
+        <!-- Step 2: Add Products (multiple) -->
         <div class="step-content" id="step2">
             <div class="form-card">
                 <div class="form-card-header">
-                    <h3>Step 2: Select Category</h3>
-                    <p>Choose the main category for the material being received</p>
+                    <h3>Step 2: Add Products to Invoice</h3>
+                    <p>Add products one at a time from any category / sub-category. Add as many as were received in this shipment.</p>
                 </div>
                 <div class="form-card-body">
-                    <div class="product-grid" id="categoryGrid">
-                        <p style="grid-column: 1/-1; text-align: center; color: #999;">Loading categories…</p>
+                    <div class="line-item-card">
+                        <div class="form-row span-3">
+                            <div class="form-group">
+                                <label>Category <span class="required">*</span></label>
+                                <select id="lineCategory" class="form-control">
+                                    <option value="">Loading categories…</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row span-3" id="lineSubcategoryRow" style="display:none;">
+                            <div class="form-group">
+                                <label>Sub-Category <span class="required">*</span></label>
+                                <select id="lineSubcategory" class="form-control">
+                                    <option value="">Select sub-category</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row span-3">
+                            <div class="form-group">
+                                <label>Product <span class="required">*</span></label>
+                                <select id="lineProduct" class="form-control">
+                                    <option value="">Select category first</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="line-item-info" id="lineProductInfo" style="display:none;"></div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Quantity Received <span class="required">*</span></label>
+                                <input type="number" id="lineQuantity" class="form-control" min="1" placeholder="e.g. 50" disabled>
+                            </div>
+                            <div class="form-group">
+                                <label>Total Weight (kg)</label>
+                                <input type="number" step="0.01" id="lineWeight" class="form-control" placeholder="Auto-calculated" disabled>
+                            </div>
+                            <div class="form-group">
+                                <label>Total Cost (₹) <span class="required">*</span></label>
+                                <input type="number" step="0.01" id="lineCost" class="form-control" placeholder="Auto-calculated" disabled>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Storage Location <span class="required">*</span></label>
+                                <select id="lineLocation" class="form-control" disabled>
+                                    <option value="">Loading locations…</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="grid-column: span 2;">
+                                <label>Notes</label>
+                                <input type="text" id="lineNotes" class="form-control" placeholder="Optional notes for this item">
+                            </div>
+                        </div>
+                        <div style="text-align: right;">
+                            <button type="button" class="btn btn-success" onclick="addLineItem()">Add Product to Purchase Invoice</button>
+                        </div>
                     </div>
-                    <input type="hidden" name="category_id" id="selectedCategory">
-                    <input type="hidden" name="category_name" id="selectedCategoryName">
+
+                    <div id="lineAddedMsg" style="display:none; background: #d4efdf; border: 1px solid #27ae60; color: #1e7e42; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; font-weight: 600;"></div>
+
+                    <h4 style="font-size: 15px; color: var(--primary); margin-bottom: 12px;">🧾 Products in this Invoice (<span id="itemsCount">0</span>)</h4>
+                    <div class="items-table-wrap">
+                        <table id="itemsTable">
+                            <thead>
+                                <tr>
+                                    <th>#</th><th>Product</th><th>Category</th><th>Qty</th><th>Weight (kg)</th><th>Cost (₹)</th><th>Rate/Unit</th><th>Location</th><th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="itemsTableBody">
+                                <tr id="noItemsRow"><td colspan="9" style="text-align:center; color:#999;">No products added yet.</td></tr>
+                            </tbody>
+                            <tfoot>
+                                <tr style="font-weight:700;">
+                                    <td colspan="3">Totals</td>
+                                    <td id="totalsQty">0</td>
+                                    <td id="totalsWeight">0.00</td>
+                                    <td id="totalsCost">₹0.00</td>
+                                    <td colspan="3"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
                 </div>
                 <div class="btn-group">
                     <button type="button" class="btn btn-secondary" onclick="goToStep(1)">← Back</button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(3)">Next: Select Sub-Category →</button>
+                    <button type="button" class="btn btn-primary" onclick="goToStep(3)">Next: Review →</button>
                 </div>
             </div>
         </div>
 
-        <!-- Step 3: Select Sub-Category -->
+        <!-- Step 3: Review -->
         <div class="step-content" id="step3">
             <div class="form-card">
                 <div class="form-card-header">
-                    <h3>Step 3: Select Sub-Category</h3>
-                    <p>Choose the specific sub-category</p>
-                </div>
-                <div class="form-card-body">
-                    <div class="form-group">
-                        <label>Selected Category: <strong id="displayCategoryName"></strong></label>
-                    </div>
-                    <div class="product-grid" id="subcategoryGrid">
-                        <!-- Subcategories will be loaded dynamically -->
-                    </div>
-                    <input type="hidden" name="subcategory_id" id="selectedSubcategory">
-                    <input type="hidden" name="subcategory_name" id="selectedSubcategoryName">
-                </div>
-                <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(2)">← Back</button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(4)">Next: Select Product →</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Step 4: Select Product -->
-        <div class="step-content" id="step4">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <h3>Step 4: Select Product & Variation</h3>
-                    <p>Choose the specific product to replenish</p>
-                </div>
-                <div class="form-card-body">
-                    <div class="form-group">
-                        <label>Category: <strong id="displayCategoryName4"></strong></label>
-                    </div>
-                    <div class="form-group">
-                        <label>Sub-Category: <strong id="displaySubcategoryName4"></strong></label>
-                    </div>
-                    <div class="product-grid" id="productGrid">
-                        <!-- Products will be loaded dynamically -->
-                    </div>
-                    <input type="hidden" name="product_id" id="selectedProduct">
-                    <input type="hidden" name="product_name" id="selectedProductName">
-                    <input type="hidden" name="measurement_method" id="selectedMeasurementMethod">
-                    <input type="hidden" id="selectedProductWeight">
-                    <input type="hidden" id="selectedProductRate">
-                    <input type="hidden" id="selectedProductHomeLoc">
-                </div>
-                <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(3)">← Back</button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(5)">Next: Enter Quantity →</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Step 5: Enter Quantity -->
-        <div class="step-content" id="step5">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <h3>Step 5: Enter Quantity Received</h3>
-                    <p>Specify how many units were received (Weight, Cost & Location will be auto-calculated)</p>
-                </div>
-                <div class="form-card-body">
-                    <div class="form-group">
-                        <label>Selected Product: <strong id="displayProductName5"></strong></label>
-                    </div>
-                    <div class="form-group">
-                        <label>Measurement Method: <strong id="displayMeasurementMethod5"></strong></label>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label>Quantity Received <span class="required">*</span></label>
-                            <input type="number" name="quantity" id="quantityInput" class="form-control" required min="1" placeholder="Enter quantity (e.g. 50)" style="font-size: 16px; font-weight: 700;">
-                        </div>
-                        <div class="form-group">
-                            <label>Unit</label>
-                            <input type="text" id="unitDisplay" class="form-control" readonly>
-                        </div>
-                    </div>
-                    <div class="alert alert-info py-2" style="font-size: 13px;" id="autoCalcPreviewNotice">
-                        <i class="fas fa-magic text-primary"></i> <strong>Smart Autofill Ready:</strong> Enter quantity and click below to review instantly, or proceed step-by-step.
-                    </div>
-                </div>
-                <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(4)">← Back</button>
-                    <button type="button" class="btn btn-outline-primary" style="font-weight: 700;" onclick="expressJumpToReview()">
-                        ⚡ Auto-Fill All & Jump to Review →
-                    </button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(6)">Next: Enter Weight →</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Step 6: Enter Weight -->
-        <div class="step-content" id="step6">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <h3>Step 6: Enter Total Weight</h3>
-                    <p>Specify the total weight of the received material</p>
-                </div>
-                <div class="form-card-body">
-                    <div class="form-group">
-                        <label>Quantity: <strong id="displayQuantity6"></strong></label>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label>Total Weight (kg) <span class="required">*</span></label>
-                            <input type="number" step="0.01" name="total_weight" id="weightInput" class="form-control" required placeholder="Enter total weight">
-                        </div>
-                        <div class="form-group">
-                            <label>Weight per Unit (kg)</label>
-                            <input type="number" step="0.01" name="weight_per_unit" id="weightPerUnit" class="form-control" readonly>
-                        </div>
-                    </div>
-                </div>
-                <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(5)">← Back</button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(7)">Next: Enter Cost →</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Step 7: Enter Cost -->
-        <div class="step-content" id="step7">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <h3>Step 7: Enter Purchase Cost</h3>
-                    <p>Specify the cost at which this material was purchased</p>
-                </div>
-                <div class="form-card-body">
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label>Total Cost (₹) <span class="required">*</span></label>
-                            <input type="number" step="0.01" name="total_cost" id="costInput" class="form-control" required placeholder="Enter total cost">
-                        </div>
-                        <div class="form-group">
-                            <label>Cost per Unit (₹)</label>
-                            <input type="number" step="0.01" name="cost_per_unit" id="costPerUnit" class="form-control" readonly>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Additional Notes</label>
-                        <textarea name="cost_notes" class="form-control" placeholder="Any additional cost-related notes"></textarea>
-                    </div>
-                </div>
-                <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(6)">← Back</button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(8)">Next: Assign Location →</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Step 8: Assign Location -->
-        <div class="step-content" id="step8">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <h3>Step 8: Assign Storage Location</h3>
-                    <p>Specify where this material should be stored in the warehouse</p>
-                </div>
-                <div class="form-card-body">
-                    <div class="location-grid" id="locationGrid">
-                        <p style="grid-column: 1/-1; text-align: center; color: #999;">Loading locations…</p>
-                    </div>
-                    <input type="hidden" name="storage_location" id="selectedLocation">
-                    <input type="hidden" name="storage_location_desc" id="selectedLocationDesc">
-                </div>
-                <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(7)">← Back</button>
-                    <button type="button" class="btn btn-primary" onclick="goToStep(9)">Next: Review →</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Step 9: Review -->
-        <div class="step-content" id="step9">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <h3>Step 9: Review & Confirm</h3>
+                    <h3>Step 3: Review & Confirm</h3>
                     <p>Review all details before saving</p>
                 </div>
                 <div class="form-card-body">
                     <div class="summary-card">
                         <h3>📋 Purchase Entry Summary</h3>
-                        
+
                         <!-- Invoice Details -->
                         <div style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid rgba(0,0,0,0.1);">
                             <h4 style="font-size: 14px; color: #1E5AA8; margin: 0 0 12px 0;">📄 Invoice Information</h4>
@@ -796,81 +657,68 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                                 <span class="summary-value" id="summaryNetAmount"></span>
                             </div>
                         </div>
-                        
+
                         <!-- Product Details -->
-                        <div style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid rgba(0,0,0,0.1);">
-                            <h4 style="font-size: 14px; color: #1E5AA8; margin: 0 0 12px 0;">📦 Product Information</h4>
-                            <div class="summary-item">
-                                <span class="summary-label">Category:</span>
-                                <span class="summary-value" id="summaryCategory"></span>
+                        <div>
+                            <h4 style="font-size: 14px; color: #1E5AA8; margin: 0 0 12px 0;">📦 Products (<span id="summaryItemsCount"></span>)</h4>
+                            <div class="items-table-wrap">
+                                <table id="summaryItemsTable">
+                                    <thead>
+                                        <tr><th>Product</th><th>Category</th><th>Qty</th><th>Weight</th><th>Cost</th><th>Location</th></tr>
+                                    </thead>
+                                    <tbody id="summaryItemsBody"></tbody>
+                                </table>
                             </div>
-                            <div class="summary-item">
-                                <span class="summary-label">Sub-Category:</span>
-                                <span class="summary-value" id="summarySubcategory"></span>
-                            </div>
-                            <div class="summary-item">
-                                <span class="summary-label">Product:</span>
-                                <span class="summary-value" id="summaryProduct"></span>
-                            </div>
-                            <div class="summary-item">
-                                <span class="summary-label">Quantity:</span>
-                                <span class="summary-value" id="summaryQuantity"></span>
+                            <div class="summary-item" style="margin-top: 12px;">
+                                <span class="summary-label">Total Quantity:</span>
+                                <span class="summary-value" id="summaryTotalQty"></span>
                             </div>
                             <div class="summary-item">
                                 <span class="summary-label">Total Weight:</span>
-                                <span class="summary-value" id="summaryWeight"></span>
+                                <span class="summary-value" id="summaryTotalWeight"></span>
                             </div>
                             <div class="summary-item">
-                                <span class="summary-label">Purchase Cost:</span>
-                                <span class="summary-value" id="summaryCost"></span>
-                            </div>
-                        </div>
-                        
-                        <!-- Storage Details -->
-                        <div>
-                            <h4 style="font-size: 14px; color: #1E5AA8; margin: 0 0 12px 0;">🏭 Storage Information</h4>
-                            <div class="summary-item">
-                                <span class="summary-label">Storage Location:</span>
-                                <span class="summary-value" id="summaryLocation"></span>
+                                <span class="summary-label">Total Products Cost:</span>
+                                <span class="summary-value" id="summaryTotalCost"></span>
                             </div>
                         </div>
                     </div>
                     <div class="form-group" style="margin-top: 20px;">
                         <label>⚠️ Important Note:</label>
                         <div style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 12px; font-size: 13px; color: #856404;">
-                            <strong>Unified Pricing Rule:</strong> When you save this entry, the system will automatically update the selling price for ALL existing stock of this product to match the new purchase cost. This ensures consistent pricing across your entire inventory.
+                            <strong>Unified Pricing Rule:</strong> When you save this entry, the system will automatically update the selling price for ALL existing stock of each product added above to match its new purchase cost. This ensures consistent pricing across your entire inventory.
                         </div>
                     </div>
                 </div>
                 <div class="btn-group">
-                    <button type="button" class="btn btn-secondary" onclick="goToStep(8)">← Back</button>
+                    <button type="button" class="btn btn-secondary" onclick="goToStep(2)">← Back</button>
                     <button type="button" class="btn btn-success" onclick="savePurchaseEntry()">✓ Save & Commit Stock</button>
                 </div>
             </div>
         </div>
 
-        <!-- Step 10: Complete -->
-        <div class="step-content" id="step10">
+        <!-- Step 4: Complete -->
+        <div class="step-content" id="step4">
             <div class="form-card">
                 <div class="form-card-body" style="text-align: center; padding: 60px 24px;">
                     <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
                     <h2 style="color: var(--success); margin-bottom: 16px;">Stock Successfully Updated!</h2>
                     <p style="color: var(--text-muted); margin-bottom: 24px;">
-                        The inventory has been updated and pricing has been unified across all stock.
+                        The inventory has been updated and pricing has been unified for every product in this invoice.
                     </p>
                     <div class="summary-card" style="text-align: left; max-width: 500px; margin: 0 auto;">
                         <h3>What Happened:</h3>
                         <div class="summary-item">
-                            <span class="summary-label">Stock Added:</span>
+                            <span class="summary-label">Products Added:</span>
+                            <span class="summary-value" id="finalItemsCount"></span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Total Stock Added:</span>
                             <span class="summary-value" id="finalQuantity"></span>
                         </div>
-                        <div class="summary-item">
-                            <span class="summary-label">New Price Applied:</span>
-                            <span class="summary-value" id="finalPrice"></span>
-                        </div>
-                        <div class="summary-item">
-                            <span class="summary-label">Storage Location:</span>
-                            <span class="summary-value" id="finalLocation"></span>
+                        <div style="margin-top: 12px;">
+                            <span class="summary-label">New Prices Applied:</span>
+                            <ul id="finalPricesList" style="margin: 8px 0 0 0; padding-left: 20px; font-weight: 700; color: var(--primary);"></ul>
                         </div>
                     </div>
                     <div style="margin-top: 32px;">
@@ -896,9 +744,11 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
 <script>
 let currentStep = 1;
-const totalSteps = 10;
+const totalSteps = 4;
 let categoriesData = [];
-let locationsLoaded = false;
+let locationsData = [];
+let lineProductsMap = {};
+let purchaseItems = [];
 
 function generateNewInvoiceNo() {
     const d = new Date();
@@ -914,69 +764,12 @@ function calculateNetAmount() {
     const invoiceTotal = parseFloat(document.querySelector('input[name="invoice_total"]').value) || 0;
     const taxRate = parseFloat(document.querySelector('input[name="tax_rate"]').value) || 0;
     const discount = parseFloat(document.querySelector('input[name="discount"]').value) || 0;
-    
-    // Calculate: Invoice Total + Tax - Discount
+
     const taxAmount = invoiceTotal * (taxRate / 100);
     const netAmount = invoiceTotal + taxAmount - discount;
-    
+
     document.querySelector('input[name="net_amount"]').value = netAmount.toFixed(2);
 }
-
-// Add event listeners for auto-calculation
-document.addEventListener('DOMContentLoaded', function() {
-    const invoiceTotal = document.querySelector('input[name="invoice_total"]');
-    const taxRate = document.querySelector('input[name="tax_rate"]');
-    const discount = document.querySelector('input[name="discount"]');
-    
-    if (invoiceTotal) invoiceTotal.addEventListener('input', calculateNetAmount);
-    if (taxRate) taxRate.addEventListener('input', calculateNetAmount);
-    if (discount) discount.addEventListener('input', calculateNetAmount);
-
-    loadCategories();
-
-    // Auto-calculate weight and cost live as quantity changes
-    const qtyInput = document.getElementById('quantityInput');
-    if (qtyInput) {
-        qtyInput.addEventListener('input', function() {
-            const qty = parseFloat(this.value) || 0;
-            const perUnitWeight = parseFloat(document.getElementById('selectedProductWeight').value) || 0;
-            const perUnitRate = parseFloat(document.getElementById('selectedProductRate').value) || 0;
-
-            const weightInput = document.getElementById('weightInput');
-            if (weightInput && !weightInput.dataset.userEdited) {
-                weightInput.value = (qty * perUnitWeight).toFixed(2);
-                document.getElementById('weightPerUnit').value = perUnitWeight.toFixed(2);
-            }
-
-            const costInput = document.getElementById('costInput');
-            if (costInput && !costInput.dataset.userEdited) {
-                const computedCost = (qty * perUnitRate).toFixed(2);
-                costInput.value = computedCost;
-                document.getElementById('costPerUnit').value = perUnitRate.toFixed(2);
-
-                const invTotal = document.getElementById('invoiceTotalInput');
-                if (invTotal && (!invTotal.value || parseFloat(invTotal.value) === 0)) {
-                    invTotal.value = computedCost;
-                    calculateNetAmount();
-                }
-            }
-        });
-    }
-
-    document.getElementById('weightInput').addEventListener('input', function() {
-        this.dataset.userEdited = '1';
-        const totalWeight = parseFloat(this.value) || 0;
-        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-        document.getElementById('weightPerUnit').value = (totalWeight / qty).toFixed(2);
-    });
-
-    document.getElementById('costInput').addEventListener('input', function() {
-        this.dataset.userEdited = '1';
-        const totalCost = parseFloat(this.value) || 0;
-        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-        document.getElementById('costPerUnit').value = (totalCost / qty).toFixed(2);
-    });
-});
 
 function escapeAttr(str) {
     return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -986,89 +779,319 @@ function escapeHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+document.addEventListener('DOMContentLoaded', function() {
+    const invoiceTotal = document.querySelector('input[name="invoice_total"]');
+    const taxRate = document.querySelector('input[name="tax_rate"]');
+    const discount = document.querySelector('input[name="discount"]');
+
+    if (invoiceTotal) {
+        invoiceTotal.addEventListener('input', function() {
+            this.dataset.userEdited = '1';
+            calculateNetAmount();
+        });
+    }
+    if (taxRate) taxRate.addEventListener('input', calculateNetAmount);
+    if (discount) discount.addEventListener('input', calculateNetAmount);
+
+    loadCategories();
+    loadLocations();
+    renderItemsTable();
+
+    document.getElementById('lineCategory').addEventListener('change', function() {
+        const catId = this.value;
+        const cat = categoriesData.find(c => String(c.id) === String(catId));
+        const subs = cat ? (cat.subcategories || []) : [];
+        const subRow = document.getElementById('lineSubcategoryRow');
+        const subSel = document.getElementById('lineSubcategory');
+
+        resetProductSelection();
+
+        if (subs.length > 0) {
+            subRow.style.display = '';
+            subSel.innerHTML = '<option value="">Select sub-category</option>' +
+                subs.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
+            document.getElementById('lineProduct').innerHTML = '<option value="">Select sub-category first</option>';
+        } else {
+            subRow.style.display = 'none';
+            subSel.innerHTML = '';
+            if (catId) {
+                loadLineProducts(catId, '');
+            } else {
+                document.getElementById('lineProduct').innerHTML = '<option value="">Select category first</option>';
+            }
+        }
+    });
+
+    document.getElementById('lineSubcategory').addEventListener('change', function() {
+        const catId = document.getElementById('lineCategory').value;
+        resetProductSelection();
+        if (this.value) {
+            loadLineProducts(catId, this.value);
+        } else {
+            document.getElementById('lineProduct').innerHTML = '<option value="">Select sub-category first</option>';
+        }
+    });
+
+    document.getElementById('lineProduct').addEventListener('change', function() {
+        const prod = lineProductsMap[this.value];
+        const qtyInput = document.getElementById('lineQuantity');
+        const weightInput = document.getElementById('lineWeight');
+        const costInput = document.getElementById('lineCost');
+        const locSelect = document.getElementById('lineLocation');
+        const infoBox = document.getElementById('lineProductInfo');
+
+        delete weightInput.dataset.userEdited;
+        delete costInput.dataset.userEdited;
+        qtyInput.value = '';
+        weightInput.value = '';
+        costInput.value = '';
+
+        if (!prod) {
+            infoBox.style.display = 'none';
+            qtyInput.disabled = true;
+            weightInput.disabled = true;
+            costInput.disabled = true;
+            locSelect.disabled = true;
+            return;
+        }
+
+        infoBox.style.display = '';
+        infoBox.innerHTML = `<strong>${escapeHtml(prod.mode || 'Not specified')}</strong> &middot; Current Stock: ${prod.stock} pcs &middot; Current Rate: ₹${(parseFloat(prod.rate) || 0).toFixed(2)}/unit` +
+            (prod.location ? ` &middot; Home Location: <strong>${escapeHtml(prod.location)}</strong>` : '');
+
+        qtyInput.disabled = false;
+        weightInput.disabled = false;
+        costInput.disabled = false;
+        locSelect.disabled = false;
+        qtyInput.focus();
+
+        if (prod.location && locSelect.querySelector(`option[value="${CSS.escape(prod.location)}"]`)) {
+            locSelect.value = prod.location;
+        }
+    });
+
+    document.getElementById('lineQuantity').addEventListener('input', function() {
+        const prod = lineProductsMap[document.getElementById('lineProduct').value];
+        if (!prod) return;
+        const qty = parseFloat(this.value) || 0;
+        const perUnitWeight = parseFloat(String(prod.weight).replace(/[^0-9.]/g, '')) || 0;
+        const perUnitRate = parseFloat(prod.rate) || 0;
+
+        const weightInput = document.getElementById('lineWeight');
+        const costInput = document.getElementById('lineCost');
+        if (!weightInput.dataset.userEdited) {
+            weightInput.value = (qty * perUnitWeight).toFixed(2);
+        }
+        if (!costInput.dataset.userEdited) {
+            costInput.value = (qty * perUnitRate).toFixed(2);
+        }
+    });
+
+    document.getElementById('lineWeight').addEventListener('input', function() {
+        this.dataset.userEdited = '1';
+    });
+
+    document.getElementById('lineCost').addEventListener('input', function() {
+        this.dataset.userEdited = '1';
+    });
+});
+
 function loadCategories() {
     fetch('/api/get_categories.php')
         .then(r => r.json())
         .then(res => {
             categoriesData = (res.status === 'success') ? (res.data || []) : [];
-            const grid = document.getElementById('categoryGrid');
-            grid.innerHTML = '';
+            const sel = document.getElementById('lineCategory');
             if (categoriesData.length === 0) {
-                grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No categories yet. Add one via the Categories page first.</p>';
+                sel.innerHTML = '<option value="">No categories yet. Add one via the Categories page first.</option>';
                 return;
             }
-            categoriesData.forEach(cat => {
-                grid.innerHTML += `
-                    <div class="product-card" onclick="selectCategory(${cat.id}, '${escapeAttr(cat.name)}', this)">
-                        <h4>${escapeHtml(cat.name)}</h4>
-                        <p>${escapeHtml(cat.description || '')}</p>
-                    </div>
-                `;
-            });
+            sel.innerHTML = '<option value="">Select category</option>' +
+                categoriesData.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
         });
+}
+
+function loadLineProducts(categoryId, subcategoryId) {
+    const sel = document.getElementById('lineProduct');
+    sel.innerHTML = '<option value="">Loading products…</option>';
+
+    let url = '/api/get_products_by_category.php?category_id=' + encodeURIComponent(categoryId);
+    if (subcategoryId) {
+        url += '&subcategory_id=' + encodeURIComponent(subcategoryId);
+    }
+
+    fetch(url).then(r => r.json()).then(res => {
+        const prods = (res.status === 'success') ? (res.data || []) : [];
+        lineProductsMap = {};
+        prods.forEach(p => { lineProductsMap[p.id] = p; });
+
+        if (prods.length === 0) {
+            sel.innerHTML = '<option value="">No products found here yet.</option>';
+            return;
+        }
+        sel.innerHTML = '<option value="">Select product</option>' +
+            prods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.size ? ' - ' + escapeHtml(p.size) : ''} (Stock: ${p.stock})</option>`).join('');
+    });
 }
 
 function loadLocations() {
-    const homeLoc = (document.getElementById('selectedProductHomeLoc').value || '').trim();
     fetch('/api/get_locations.php')
         .then(r => r.json())
         .then(res => {
-            const grid = document.getElementById('locationGrid');
-            grid.innerHTML = '';
-            const locs = (res.status === 'success') ? (res.data || []) : [];
-            if (locs.length === 0) {
-                grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No warehouse locations configured yet.</p>';
+            locationsData = (res.status === 'success') ? (res.data || []) : [];
+            const sel = document.getElementById('lineLocation');
+            if (locationsData.length === 0) {
+                sel.innerHTML = '<option value="">No warehouse locations configured yet.</option>';
                 return;
             }
-            locs.forEach(loc => {
-                const desc = loc.row_name || '';
-                const isHome = (homeLoc !== '' && loc.location_code.toUpperCase() === homeLoc.toUpperCase());
-                if (isHome && !document.getElementById('selectedLocation').value) {
-                    document.getElementById('selectedLocation').value = loc.location_code;
-                    document.getElementById('selectedLocationDesc').value = desc + ' - ' + loc.location_code;
-                }
-                grid.innerHTML += `
-                    <div class="location-card ${isHome ? 'selected' : ''}" onclick="selectLocation('${escapeAttr(loc.location_code)}', '${escapeAttr(desc)} - ${escapeAttr(loc.location_code)}', this)">
-                        <div class="location-code">${escapeHtml(loc.location_code)}</div>
-                        <div class="location-desc">${escapeHtml(desc)}</div>
-                        ${isHome ? '<span class="badge bg-primary mt-1" style="font-size:10px;">★ Product Home Location</span>' : ''}
-                    </div>
-                `;
-            });
-            locationsLoaded = true;
+            sel.innerHTML = '<option value="">Select storage location</option>' +
+                locationsData.map(l => `<option value="${escapeAttr(l.location_code)}">${escapeHtml(l.location_code)} - ${escapeHtml(l.row_name || '')}</option>`).join('');
         });
 }
 
+function resetProductSelection() {
+    const prodSel = document.getElementById('lineProduct');
+    prodSel.innerHTML = '<option value="">Select product</option>';
+    document.getElementById('lineProductInfo').style.display = 'none';
+    ['lineQuantity', 'lineWeight', 'lineCost'].forEach(id => {
+        const el = document.getElementById(id);
+        el.value = '';
+        el.disabled = true;
+        delete el.dataset.userEdited;
+    });
+    const locSel = document.getElementById('lineLocation');
+    locSel.disabled = true;
+    locSel.value = '';
+}
+
+function addLineItem() {
+    const catSel = document.getElementById('lineCategory');
+    const subSel = document.getElementById('lineSubcategory');
+    const prodSel = document.getElementById('lineProduct');
+    const prod = lineProductsMap[prodSel.value];
+    const qty = parseFloat(document.getElementById('lineQuantity').value) || 0;
+    const weight = parseFloat(document.getElementById('lineWeight').value) || 0;
+    const cost = parseFloat(document.getElementById('lineCost').value) || 0;
+    const locSel = document.getElementById('lineLocation');
+    const notes = document.getElementById('lineNotes').value.trim();
+
+    if (!catSel.value) { alert('Please select a category.'); return; }
+    if (!prod) { alert('Please select a product.'); return; }
+    if (qty <= 0) { alert('Please enter a valid quantity.'); return; }
+    if (cost <= 0) { alert('Please enter a valid total cost.'); return; }
+    if (!locSel.value) { alert('Please select a storage location.'); return; }
+
+    const catName = catSel.options[catSel.selectedIndex].textContent;
+    const subName = subSel.value ? subSel.options[subSel.selectedIndex].textContent : '';
+    const locCode = locSel.value;
+
+    purchaseItems.push({
+        product_id: prod.id,
+        product_name: prod.name,
+        category_name: catName,
+        subcategory_name: subName,
+        mode: prod.mode || '',
+        quantity: qty,
+        weight: weight,
+        cost: cost,
+        rate: qty > 0 ? (cost / qty) : 0,
+        location: locCode,
+        notes: notes
+    });
+
+    renderItemsTable();
+    updateAutoInvoiceTotal();
+    showLineAddedMessage(prod.name);
+
+    // Reset the line builder for the next product
+    catSel.value = '';
+    document.getElementById('lineSubcategoryRow').style.display = 'none';
+    subSel.innerHTML = '';
+    resetProductSelection();
+    prodSel.innerHTML = '<option value="">Select category first</option>';
+    document.getElementById('lineNotes').value = '';
+    catSel.focus();
+}
+
+let lineAddedMsgTimer = null;
+function showLineAddedMessage(productName) {
+    const msg = document.getElementById('lineAddedMsg');
+    msg.textContent = `✓ "${productName}" added to the invoice. Select the next product below to add another.`;
+    msg.style.display = '';
+    clearTimeout(lineAddedMsgTimer);
+    lineAddedMsgTimer = setTimeout(() => { msg.style.display = 'none'; }, 4000);
+}
+
+function removeLineItem(idx) {
+    purchaseItems.splice(idx, 1);
+    renderItemsTable();
+    updateAutoInvoiceTotal();
+}
+
+function renderItemsTable() {
+    const tbody = document.getElementById('itemsTableBody');
+    document.getElementById('itemsCount').textContent = purchaseItems.length;
+
+    if (purchaseItems.length === 0) {
+        tbody.innerHTML = '<tr id="noItemsRow"><td colspan="9" style="text-align:center; color:#999;">No products added yet.</td></tr>';
+    } else {
+        tbody.innerHTML = purchaseItems.map((item, idx) => `
+            <tr>
+                <td>${idx + 1}</td>
+                <td>${escapeHtml(item.product_name)}</td>
+                <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
+                <td>${item.quantity}</td>
+                <td>${item.weight.toFixed(2)}</td>
+                <td>₹${item.cost.toFixed(2)}</td>
+                <td>₹${item.rate.toFixed(2)}</td>
+                <td>${escapeHtml(item.location)}</td>
+                <td><button type="button" class="btn-remove-line" onclick="removeLineItem(${idx})">✕ Remove</button></td>
+            </tr>
+        `).join('');
+    }
+
+    const totalQty = purchaseItems.reduce((s, i) => s + i.quantity, 0);
+    const totalWeight = purchaseItems.reduce((s, i) => s + i.weight, 0);
+    const totalCost = purchaseItems.reduce((s, i) => s + i.cost, 0);
+    document.getElementById('totalsQty').textContent = totalQty;
+    document.getElementById('totalsWeight').textContent = totalWeight.toFixed(2);
+    document.getElementById('totalsCost').textContent = '₹' + totalCost.toFixed(2);
+}
+
+function updateAutoInvoiceTotal() {
+    const invTotal = document.getElementById('invoiceTotalInput');
+    if (invTotal && !invTotal.dataset.userEdited) {
+        const sum = purchaseItems.reduce((s, i) => s + i.cost, 0);
+        invTotal.value = sum.toFixed(2);
+        calculateNetAmount();
+    }
+}
+
 function goToStep(step) {
-    // Validation before moving forward
     if (step > currentStep) {
         if (!validateCurrentStep()) {
             return false;
         }
     }
 
-    // Hide current step
     document.getElementById(`step${currentStep}`).classList.remove('active');
     document.getElementById(`step${currentStep}-indicator`).classList.remove('active');
-    
-    // Mark as completed
+
     if (step > currentStep) {
         document.getElementById(`step${currentStep}-indicator`).classList.add('completed');
     } else {
         document.getElementById(`step${currentStep}-indicator`).classList.remove('completed');
     }
 
-    // Show new step
     currentStep = step;
     document.getElementById(`step${currentStep}`).classList.add('active');
     document.getElementById(`step${currentStep}-indicator`).classList.add('active');
 
-    // Update step-specific displays
     updateStepDisplays();
 }
 
 function validateCurrentStep() {
-    switch(currentStep) {
+    switch (currentStep) {
         case 1:
             const supplier = document.querySelector('input[name="supplier_name"]').value;
             const invoice = document.querySelector('input[name="invoice_number"]').value;
@@ -1079,49 +1102,8 @@ function validateCurrentStep() {
             }
             break;
         case 2:
-            if (!document.getElementById('selectedCategory').value) {
-                alert('Please select a category');
-                return false;
-            }
-            break;
-        case 3:
-            const catForSub = categoriesData.find(c => String(c.id) === String(document.getElementById('selectedCategory').value));
-            const hasSubcategories = catForSub && (catForSub.subcategories || []).length > 0;
-            if (hasSubcategories && !document.getElementById('selectedSubcategory').value) {
-                alert('Please select a sub-category');
-                return false;
-            }
-            break;
-        case 4:
-            if (!document.getElementById('selectedProduct').value) {
-                alert('Please select a product');
-                return false;
-            }
-            break;
-        case 5:
-            const quantity = document.getElementById('quantityInput').value;
-            if (!quantity || quantity <= 0) {
-                alert('Please enter a valid quantity');
-                return false;
-            }
-            break;
-        case 6:
-            const weight = document.getElementById('weightInput').value;
-            if (!weight || weight <= 0) {
-                alert('Please enter a valid weight');
-                return false;
-            }
-            break;
-        case 7:
-            const cost = document.getElementById('costInput').value;
-            if (!cost || cost <= 0) {
-                alert('Please enter a valid cost');
-                return false;
-            }
-            break;
-        case 8:
-            if (!document.getElementById('selectedLocation').value) {
-                alert('Please select a storage location');
+            if (purchaseItems.length === 0) {
+                alert('Please add at least one product to the invoice.');
                 return false;
             }
             break;
@@ -1131,201 +1113,16 @@ function validateCurrentStep() {
 
 function updateStepDisplays() {
     if (currentStep === 3) {
-        const categoryId = document.getElementById('selectedCategory').value;
-        const categoryName = document.getElementById('selectedCategoryName').value;
-        document.getElementById('displayCategoryName').textContent = categoryName;
-        loadSubcategories(categoryId);
-    }
-
-    if (currentStep === 4) {
-        document.getElementById('displayCategoryName4').textContent = document.getElementById('selectedCategoryName').value;
-        document.getElementById('displaySubcategoryName4').textContent = document.getElementById('selectedSubcategoryName').value || 'None';
-        const categoryId = document.getElementById('selectedCategory').value;
-        const subcategoryId = document.getElementById('selectedSubcategory').value;
-        loadProducts(categoryId, subcategoryId);
-    }
-
-    if (currentStep === 5) {
-        document.getElementById('displayProductName5').textContent = document.getElementById('selectedProductName').value;
-        const method = document.getElementById('selectedMeasurementMethod').value;
-        document.getElementById('displayMeasurementMethod5').textContent = method || 'Not specified';
-        document.getElementById('unitDisplay').value = 'Pieces / Units';
-    }
-
-    if (currentStep === 6) {
-        const quantity = document.getElementById('quantityInput').value;
-        document.getElementById('displayQuantity6').textContent = quantity;
-
-        const weightInput = document.getElementById('weightInput');
-        if (!weightInput.dataset.userEdited) {
-            const perUnit = parseFloat(document.getElementById('selectedProductWeight').value) || 0;
-            const qty = parseFloat(quantity) || 0;
-            weightInput.value = (qty * perUnit).toFixed(2);
-            document.getElementById('weightPerUnit').value = perUnit.toFixed(2);
-        }
-    }
-
-    if (currentStep === 7) {
-        const costInput = document.getElementById('costInput');
-        if (!costInput.dataset.userEdited) {
-            const rate = parseFloat(document.getElementById('selectedProductRate').value) || 0;
-            const qty = parseFloat(document.getElementById('quantityInput').value) || 0;
-            costInput.value = (rate * qty).toFixed(2);
-        }
-        const totalCost = parseFloat(costInput.value) || 0;
-        const qty = parseFloat(document.getElementById('quantityInput').value) || 1;
-        document.getElementById('costPerUnit').value = (totalCost / qty).toFixed(2);
-    }
-
-    if (currentStep === 8) {
-        loadLocations();
-    }
-
-    if (currentStep === 9) {
         updateSummary();
     }
 }
 
-function selectCategory(id, name, element) {
-    document.querySelectorAll('#categoryGrid .product-card').forEach(card => card.classList.remove('selected'));
-    element.classList.add('selected');
-    document.getElementById('selectedCategory').value = id;
-    document.getElementById('selectedCategoryName').value = name;
-    document.getElementById('selectedSubcategory').value = '';
-    document.getElementById('selectedSubcategoryName').value = '';
-    document.getElementById('selectedProduct').value = '';
-}
-
-function loadSubcategories(categoryId) {
-    const grid = document.getElementById('subcategoryGrid');
-    grid.innerHTML = '';
-
-    const category = categoriesData.find(c => String(c.id) === String(categoryId));
-    const subs = category ? (category.subcategories || []) : [];
-
-    if (subs.length === 0) {
-        grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">This category has no sub-categories. Click Next to continue.</p>';
-        return;
-    }
-
-    subs.forEach(sub => {
-        grid.innerHTML += `
-            <div class="product-card" onclick="selectSubcategory(${sub.id}, '${escapeAttr(sub.name)}', this)">
-                <h4>${escapeHtml(sub.name)}</h4>
-            </div>
-        `;
-    });
-}
-
-function selectSubcategory(id, name, element) {
-    document.querySelectorAll('#subcategoryGrid .product-card').forEach(card => card.classList.remove('selected'));
-    element.classList.add('selected');
-    document.getElementById('selectedSubcategory').value = id;
-    document.getElementById('selectedSubcategoryName').value = name;
-    document.getElementById('selectedProduct').value = '';
-}
-
-function loadProducts(categoryId, subcategoryId) {
-    const grid = document.getElementById('productGrid');
-    grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">Loading products…</p>';
-
-    let url = '/api/get_products_by_category.php?category_id=' + encodeURIComponent(categoryId);
-    if (subcategoryId) {
-        url += '&subcategory_id=' + encodeURIComponent(subcategoryId);
-    }
-
-    fetch(url).then(r => r.json()).then(res => {
-        grid.innerHTML = '';
-        const prods = (res.status === 'success') ? (res.data || []) : [];
-        if (prods.length === 0) {
-            grid.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #999;">No products found here yet. Add one via the Add Product page first.</p>';
-            return;
-        }
-        prods.forEach(prod => {
-            const rawWeight = parseFloat(String(prod.weight).replace(/[^0-9.]/g, '')) || 0;
-            const homeLoc = prod.location || '';
-            grid.innerHTML += `
-                <div class="product-card" onclick="selectProduct(${prod.id}, '${escapeAttr(prod.name)}', '${escapeAttr(prod.mode)}', ${rawWeight}, ${parseFloat(prod.rate) || 0}, '${escapeAttr(homeLoc)}', this)">
-                    <h4>${escapeHtml(prod.name)}</h4>
-                    <p>${escapeHtml(prod.size || '')}</p>
-                    <p><strong>${escapeHtml(prod.mode || 'Not specified')}</strong></p>
-                    <p>Stock: ${prod.stock} pcs</p>
-                    ${homeLoc ? `<span style="display:inline-block; font-size:11px; font-weight:600; color:#3730a3; background:#eef2ff; padding:2px 6px; border-radius:4px; margin-top:4px;"><i class="fas fa-map-marker-alt"></i> Home: Rack ${escapeHtml(homeLoc)}</span>` : ''}
-                </div>
-            `;
-        });
-    });
-}
-
-function selectProduct(id, name, method, perUnitValue, rate, locationCode, element) {
-    document.querySelectorAll('#productGrid .product-card').forEach(card => card.classList.remove('selected'));
-    element.classList.add('selected');
-    document.getElementById('selectedProduct').value = id;
-    document.getElementById('selectedProductName').value = name;
-    document.getElementById('selectedMeasurementMethod').value = method;
-    document.getElementById('selectedProductWeight').value = perUnitValue;
-    document.getElementById('selectedProductRate').value = rate;
-    document.getElementById('selectedProductHomeLoc').value = locationCode || '';
-
-    delete document.getElementById('weightInput').dataset.userEdited;
-    delete document.getElementById('costInput').dataset.userEdited;
-}
-
-function selectLocation(code, desc, element) {
-    document.querySelectorAll('.location-card').forEach(card => card.classList.remove('selected'));
-    element.classList.add('selected');
-    document.getElementById('selectedLocation').value = code;
-    document.getElementById('selectedLocationDesc').value = desc;
-}
-
-function expressJumpToReview() {
-    const quantity = parseFloat(document.getElementById('quantityInput').value) || 0;
-    if (quantity <= 0) {
-        alert('Please enter a valid quantity first.');
-        document.getElementById('quantityInput').focus();
-        return;
-    }
-
-    // Auto-calculate Weight
-    const perUnitWeight = parseFloat(document.getElementById('selectedProductWeight').value) || 0;
-    document.getElementById('weightInput').value = (quantity * perUnitWeight).toFixed(2);
-    document.getElementById('weightPerUnit').value = perUnitWeight.toFixed(2);
-
-    // Auto-calculate Cost
-    const perUnitRate = parseFloat(document.getElementById('selectedProductRate').value) || 0;
-    const computedCost = (quantity * perUnitRate).toFixed(2);
-    document.getElementById('costInput').value = computedCost;
-    document.getElementById('costPerUnit').value = perUnitRate.toFixed(2);
-
-    const invTotal = document.getElementById('invoiceTotalInput');
-    if (invTotal && (!invTotal.value || parseFloat(invTotal.value) === 0)) {
-        invTotal.value = computedCost;
-        calculateNetAmount();
-    }
-
-    // Auto-select Home Location if available
-    const homeLoc = document.getElementById('selectedProductHomeLoc').value || 'A1';
-    if (!document.getElementById('selectedLocation').value) {
-        document.getElementById('selectedLocation').value = homeLoc;
-        document.getElementById('selectedLocationDesc').value = 'Assigned - ' + homeLoc;
-    }
-
-    // Mark steps 5, 6, 7, 8 as completed
-    for (let s = 5; s <= 8; s++) {
-        const ind = document.getElementById(`step${s}-indicator`);
-        if (ind) ind.classList.add('completed');
-    }
-
-    goToStep(9);
-}
-
 function updateSummary() {
-    // Invoice Details
     document.getElementById('summarySupplier').textContent = document.querySelector('input[name="supplier_name"]').value;
     document.getElementById('summaryInvoice').textContent = document.querySelector('input[name="invoice_number"]').value;
     document.getElementById('summaryInvoiceDate').textContent = document.querySelector('input[name="invoice_date"]').value;
     document.getElementById('summaryInvoiceTotal').textContent = '₹' + document.querySelector('input[name="invoice_total"]').value;
-    
+
     const paymentTerms = document.querySelector('select[name="payment_terms"]').value;
     const paymentTermsText = {
         'cash': 'Cash',
@@ -1336,22 +1133,44 @@ function updateSummary() {
     };
     document.getElementById('summaryPaymentTerms').textContent = paymentTermsText[paymentTerms] || 'N/A';
     document.getElementById('summaryNetAmount').textContent = '₹' + document.querySelector('input[name="net_amount"]').value;
-    
-    // Product Details
-    document.getElementById('summaryCategory').textContent = document.getElementById('selectedCategoryName').value;
-    document.getElementById('summarySubcategory').textContent = document.getElementById('selectedSubcategoryName').value || 'None';
-    document.getElementById('summaryProduct').textContent = document.getElementById('selectedProductName').value;
-    document.getElementById('summaryQuantity').textContent = document.getElementById('quantityInput').value;
-    document.getElementById('summaryWeight').textContent = document.getElementById('weightInput').value + ' kg';
-    document.getElementById('summaryCost').textContent = '₹' + document.getElementById('costInput').value;
-    
-    // Storage Details
-    document.getElementById('summaryLocation').textContent = document.getElementById('selectedLocationDesc').value;
+
+    document.getElementById('summaryItemsCount').textContent = purchaseItems.length;
+    document.getElementById('summaryItemsBody').innerHTML = purchaseItems.map(item => `
+        <tr>
+            <td>${escapeHtml(item.product_name)}</td>
+            <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
+            <td>${item.quantity}</td>
+            <td>${item.weight.toFixed(2)} kg</td>
+            <td>₹${item.cost.toFixed(2)}</td>
+            <td>${escapeHtml(item.location)}</td>
+        </tr>
+    `).join('');
+
+    const totalQty = purchaseItems.reduce((s, i) => s + i.quantity, 0);
+    const totalWeight = purchaseItems.reduce((s, i) => s + i.weight, 0);
+    const totalCost = purchaseItems.reduce((s, i) => s + i.cost, 0);
+    document.getElementById('summaryTotalQty').textContent = totalQty;
+    document.getElementById('summaryTotalWeight').textContent = totalWeight.toFixed(2) + ' kg';
+    document.getElementById('summaryTotalCost').textContent = '₹' + totalCost.toFixed(2);
 }
 
 function savePurchaseEntry() {
+    if (purchaseItems.length === 0) {
+        alert('Please add at least one product to the invoice.');
+        return;
+    }
+
     const formData = new FormData(document.getElementById('purchaseForm'));
-    const saveBtn = document.querySelector('#step9 .btn-success');
+    purchaseItems.forEach(item => {
+        formData.append('product_id[]', item.product_id);
+        formData.append('quantity[]', item.quantity);
+        formData.append('weight[]', item.weight);
+        formData.append('cost[]', item.cost);
+        formData.append('location[]', item.location);
+        formData.append('notes[]', item.notes || '');
+    });
+
+    const saveBtn = document.querySelector('#step3 .btn-success');
     if (saveBtn) saveBtn.disabled = true;
 
     fetch('/api/save_purchase_entry.php', {
@@ -1361,10 +1180,12 @@ function savePurchaseEntry() {
     .then(r => r.json())
     .then(res => {
         if (res.status === 'success') {
-            document.getElementById('finalQuantity').textContent = document.getElementById('quantityInput').value + ' units';
-            document.getElementById('finalPrice').textContent = '₹' + (parseFloat(res.rate) || 0).toFixed(2) + ' per unit';
-            document.getElementById('finalLocation').textContent = document.getElementById('selectedLocationDesc').value;
-            goToStep(10);
+            document.getElementById('finalItemsCount').textContent = res.items_count + ' product(s)';
+            document.getElementById('finalQuantity').textContent = res.total_quantity + ' units';
+            document.getElementById('finalPricesList').innerHTML = (res.items || [])
+                .map(it => `<li>${escapeHtml(it.product_name)}: ₹${(parseFloat(it.rate) || 0).toFixed(2)} / unit</li>`)
+                .join('');
+            goToStep(4);
         } else {
             alert('Error: ' + res.message);
             if (saveBtn) saveBtn.disabled = false;
@@ -1379,6 +1200,9 @@ function savePurchaseEntry() {
 function resetForm() {
     document.getElementById('purchaseForm').reset();
     currentStep = 1;
+    purchaseItems = [];
+    renderItemsTable();
+
     document.querySelectorAll('.step-content').forEach(step => step.classList.remove('active'));
     document.querySelectorAll('.step-item').forEach(item => {
         item.classList.remove('active', 'completed');
@@ -1386,56 +1210,64 @@ function resetForm() {
     document.getElementById('step1').classList.add('active');
     document.getElementById('step1-indicator').classList.add('active');
 
-    document.querySelectorAll('.product-card, .location-card').forEach(card => card.classList.remove('selected'));
-    document.getElementById('subcategoryGrid').innerHTML = '';
-    document.getElementById('productGrid').innerHTML = '';
-    delete document.getElementById('weightInput').dataset.userEdited;
-    delete document.getElementById('costInput').dataset.userEdited;
-    const saveBtn = document.querySelector('#step9 .btn-success');
+    document.getElementById('lineCategory').value = '';
+    document.getElementById('lineSubcategoryRow').style.display = 'none';
+    document.getElementById('lineSubcategory').innerHTML = '';
+    document.getElementById('lineProduct').innerHTML = '<option value="">Select category first</option>';
+    resetProductSelection();
+    document.getElementById('lineNotes').value = '';
+
+    const invTotal = document.getElementById('invoiceTotalInput');
+    if (invTotal) delete invTotal.dataset.userEdited;
+
+    const saveBtn = document.querySelector('#step3 .btn-success');
     if (saveBtn) saveBtn.disabled = false;
     generateNewInvoiceNo();
 }
 
 function generateInvoicePDF() {
-    const formData = new FormData(document.getElementById('purchaseForm'));
-    const data = Object.fromEntries(formData);
-    
-    console.log('Generating Invoice PDF with data:', data);
-    
+    const invoiceNumber = document.querySelector('input[name="invoice_number"]').value;
+    const supplierName = document.querySelector('input[name="supplier_name"]').value;
+    const invoiceDate = document.querySelector('input[name="invoice_date"]').value;
+    const invoiceTotal = document.querySelector('input[name="invoice_total"]').value;
+    const taxRate = document.querySelector('input[name="tax_rate"]').value;
+    const discount = document.querySelector('input[name="discount"]').value;
+    const netAmount = document.querySelector('input[name="net_amount"]').value;
+    const paymentTerms = document.querySelector('select[name="payment_terms"]').value;
+
+    const itemLines = purchaseItems.map((item, idx) =>
+        `${idx + 1}. ${item.product_name} (${item.category_name}${item.subcategory_name ? ' / ' + item.subcategory_name : ''}) - Qty: ${item.quantity}, Weight: ${item.weight.toFixed(2)} kg, Cost: ₹${item.cost.toFixed(2)}, Location: ${item.location}`
+    ).join('\n');
+
     const invoiceContent = `
 INVOICE
 ========================================
-Supplier: ${data.supplier_name}
-Invoice Number: ${data.invoice_number}
-Invoice Date: ${data.invoice_date}
+Supplier: ${supplierName}
+Invoice Number: ${invoiceNumber}
+Invoice Date: ${invoiceDate}
 ========================================
-Product: ${data.product_name}
-Category: ${data.category_name}
-Sub-Category: ${data.subcategory_name}
-Quantity: ${data.quantity}
-Weight: ${data.total_weight} kg
-Cost: ₹${data.total_cost}
-Location: ${data.storage_location_desc}
+Products:
+${itemLines}
 ========================================
-Invoice Total: ₹${data.invoice_total}
-Tax: ${data.tax_rate}%
-Discount: ₹${data.discount}
-Net Amount: ₹${data.net_amount}
-Payment Terms: ${data.payment_terms}
+Invoice Total: ₹${invoiceTotal}
+Tax: ${taxRate}%
+Discount: ₹${discount}
+Net Amount: ₹${netAmount}
+Payment Terms: ${paymentTerms}
 ========================================
 Generated by Fabrication Admin System
     `;
-    
+
     const blob = new Blob([invoiceContent], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Invoice_${data.invoice_number}.txt`;
+    a.download = `Invoice_${invoiceNumber}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    
+
     alert('Invoice generated successfully! (Text copy downloaded).');
 }
 </script>

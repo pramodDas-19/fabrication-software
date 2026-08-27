@@ -26,79 +26,135 @@ $deliveryDetails = trim($conn->real_escape_string($_POST['delivery_details'] ?? 
 $driverName      = trim($conn->real_escape_string($_POST['driver_name'] ?? ''));
 $vehicleNumber   = trim($conn->real_escape_string($_POST['vehicle_number'] ?? ''));
 $driverContact   = trim($conn->real_escape_string($_POST['driver_contact'] ?? ''));
-
-// --- Product/line fields ---
-$productId       = (int)($_POST['product_id'] ?? 0);
-$measurementMethod = trim($conn->real_escape_string($_POST['measurement_method'] ?? ''));
-$quantity        = (int)($_POST['quantity'] ?? 0);
-$totalWeight     = (float)($_POST['total_weight'] ?? 0);
-$totalCost       = (float)($_POST['total_cost'] ?? 0);
-$costNotes       = trim($conn->real_escape_string($_POST['cost_notes'] ?? ''));
-$storageLocation = strtoupper(trim($conn->real_escape_string($_POST['storage_location'] ?? '')));
+$paymentTerms    = trim($conn->real_escape_string($_POST['payment_terms'] ?? ''));
+$dueDate         = trim($conn->real_escape_string($_POST['due_date'] ?? ''));
+$taxRate         = (float)($_POST['tax_rate'] ?? 0);
+$discount        = (float)($_POST['discount'] ?? 0);
 
 if ($supplierName === '' || $invoiceNumber === '' || $invoiceDate === '' || $deliveryDetails === '' || $driverName === '' || $vehicleNumber === '') {
     echo json_encode(['status' => 'error', 'message' => 'Supplier, Invoice Number, Invoice Date, Delivery Details, Driver Name and Vehicle Number are required.']);
     exit;
 }
 
-if ($productId <= 0 || $quantity <= 0 || $totalCost <= 0 || $storageLocation === '') {
-    echo json_encode(['status' => 'error', 'message' => 'Product, Quantity, Total Cost and Storage Location are required.']);
+// --- Line items (one purchase invoice can contain multiple products) ---
+$productIds = $_POST['product_id'] ?? [];
+$quantities = $_POST['quantity'] ?? [];
+$weights    = $_POST['weight'] ?? [];
+$costs      = $_POST['cost'] ?? [];
+$locationsIn = $_POST['location'] ?? [];
+$notesArr   = $_POST['notes'] ?? [];
+
+if (!is_array($productIds) || empty($productIds)) {
+    echo json_encode(['status' => 'error', 'message' => 'Please add at least one product to the invoice.']);
     exit;
 }
 
-$prodCheck = $conn->query("SELECT product_id FROM products WHERE product_id = $productId");
-if (!$prodCheck || $prodCheck->num_rows === 0) {
-    echo json_encode(['status' => 'error', 'message' => 'Selected product not found.']);
+$items = [];
+foreach ($productIds as $i => $rawProductId) {
+    $productId = (int)$rawProductId;
+    if ($productId <= 0) {
+        continue;
+    }
+
+    $quantity = (int)($quantities[$i] ?? 0);
+    $totalCost = (float)($costs[$i] ?? 0);
+    $storageLocation = strtoupper(trim($conn->real_escape_string($locationsIn[$i] ?? '')));
+
+    if ($quantity <= 0 || $totalCost <= 0 || $storageLocation === '') {
+        continue;
+    }
+
+    $totalWeight = (float)($weights[$i] ?? 0);
+    $notes = trim($conn->real_escape_string($notesArr[$i] ?? ''));
+
+    $prodRes = $conn->query("SELECT product_id, product_name, calculation_mode FROM products WHERE product_id = $productId");
+    if (!$prodRes || $prodRes->num_rows === 0) {
+        echo json_encode(['status' => 'error', 'message' => "Product ID $productId not found."]);
+        exit;
+    }
+    $prod = $prodRes->fetch_assoc();
+
+    $locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$storageLocation'");
+    if (!$locCheck || $locCheck->num_rows === 0) {
+        echo json_encode(['status' => 'error', 'message' => "Storage location '$storageLocation' not found for product '{$prod['product_name']}'."]);
+        exit;
+    }
+
+    $items[] = [
+        'product_id'   => $productId,
+        'product_name' => $prod['product_name'],
+        'mode'         => $prod['calculation_mode'],
+        'quantity'     => $quantity,
+        'weight'       => $totalWeight,
+        'cost'         => $totalCost,
+        'rate'         => $totalCost / $quantity,
+        'location'     => $storageLocation,
+        'notes'        => $notes,
+    ];
+}
+
+if (empty($items)) {
+    echo json_encode(['status' => 'error', 'message' => 'Please add at least one valid product with quantity, cost and storage location.']);
     exit;
 }
 
-$locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$storageLocation'");
-if (!$locCheck || $locCheck->num_rows === 0) {
-    echo json_encode(['status' => 'error', 'message' => 'Selected storage location not found.']);
-    exit;
+$itemsTotal = array_sum(array_column($items, 'cost'));
+if ($invoiceTotal <= 0) {
+    $invoiceTotal = $itemsTotal;
 }
-
-// Simple model: cost per unit = total cost spread across the quantity received
-$rate = $totalCost / $quantity;
 $grandTotal = $netAmount > 0 ? $netAmount : $invoiceTotal;
 
 $conn->begin_transaction();
 
 try {
+    $dueDateSql = $dueDate !== '' ? "'$dueDate'" : 'NULL';
     $sql_invoice = "INSERT INTO purchase_invoices
-        (invoice_number, invoice_no, invoice_date, supplier_name, party_name, delivery_details, driver_name, vehicle_no, driver_contact, total_amount, grand_total)
+        (invoice_number, invoice_no, invoice_date, supplier_name, party_name, delivery_details, driver_name, vehicle_no, driver_contact, total_amount, grand_total, payment_terms, due_date, tax_rate, discount, net_amount)
         VALUES
-        ('$invoiceNumber', '$invoiceNumber', '$invoiceDate', '$supplierName', '$supplierName', '$deliveryDetails', '$driverName', '$vehicleNumber', '$driverContact', $invoiceTotal, $grandTotal)";
+        ('$invoiceNumber', '$invoiceNumber', '$invoiceDate', '$supplierName', '$supplierName', '$deliveryDetails', '$driverName', '$vehicleNumber', '$driverContact', $invoiceTotal, $grandTotal, '$paymentTerms', $dueDateSql, $taxRate, $discount, $netAmount)";
 
     if (!$conn->query($sql_invoice)) {
         throw new Exception($conn->error());
     }
 
     $invoiceId = $conn->insert_id();
+    $totalQuantity = 0;
 
-    $mode = $conn->real_escape_string($measurementMethod);
-    $sql_item = "INSERT INTO purchase_items
-        (invoice_id, purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
-        VALUES
-        ($invoiceId, $invoiceId, $productId, '$mode', $quantity, $totalWeight, $rate, $totalCost, $totalCost, '$costNotes')";
+    foreach ($items as $item) {
+        $productId       = $item['product_id'];
+        $mode            = $conn->real_escape_string($item['mode']);
+        $quantity        = $item['quantity'];
+        $weight          = $item['weight'];
+        $cost            = $item['cost'];
+        $rate            = $item['rate'];
+        $storageLocation = $item['location'];
+        $notes           = $item['notes'];
 
-    if (!$conn->query($sql_item)) {
-        throw new Exception($conn->error());
+        $sql_item = "INSERT INTO purchase_items
+            (invoice_id, purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
+            VALUES
+            ($invoiceId, $invoiceId, $productId, '$mode', $quantity, $weight, $rate, $cost, $cost, '$notes')";
+
+        if (!$conn->query($sql_item)) {
+            throw new Exception($conn->error());
+        }
+
+        $remarks = "Purchase Invoice #$invoiceNumber" . ($notes ? " - $notes" : "");
+        $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')");
+
+        // Unified Pricing Rule: this shipment's rate becomes the new rate for all stock of this product
+        $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, location_code = '$storageLocation' WHERE product_id = $productId");
+
+        $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $productId AND location_code = '$storageLocation'");
+        if ($chkLoc && $chkLoc->num_rows > 0) {
+            $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = DATETIME('now') WHERE product_id = $productId AND location_code = '$storageLocation'");
+        } else {
+            $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$storageLocation', $quantity)");
+        }
+        $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + $quantity WHERE location_code = '$storageLocation'");
+
+        $totalQuantity += $quantity;
     }
-
-    $remarks = "Purchase Invoice #$invoiceNumber" . ($costNotes ? " - $costNotes" : "");
-    $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')");
-
-    // Unified Pricing Rule: this shipment's rate becomes the new rate for all stock of this product
-    $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, location_code = '$storageLocation' WHERE product_id = $productId");
-
-    $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $productId AND location_code = '$storageLocation'");
-    if ($chkLoc && $chkLoc->num_rows > 0) {
-        $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = DATETIME('now') WHERE product_id = $productId AND location_code = '$storageLocation'");
-    } else {
-        $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$storageLocation', $quantity)");
-    }
-    $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + $quantity WHERE location_code = '$storageLocation'");
 
     $conn->commit();
 
@@ -106,7 +162,11 @@ try {
         'status' => 'success',
         'message' => 'Purchase entry saved successfully.',
         'invoice_id' => $invoiceId,
-        'rate' => $rate
+        'items_count' => count($items),
+        'total_quantity' => $totalQuantity,
+        'items' => array_map(function ($it) {
+            return ['product_name' => $it['product_name'], 'rate' => $it['rate']];
+        }, $items)
     ]);
 } catch (Exception $e) {
     $conn->rollback();

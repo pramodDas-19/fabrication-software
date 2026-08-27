@@ -21,11 +21,13 @@ $sql = "SELECT
           c.address,
           q.status,
           q.created_at,
-          q.followup_date,
+          (SELECT qf.followup_date FROM quotation_followups qf WHERE qf.quotation_id = q.id ORDER BY qf.followup_date DESC LIMIT 1) AS followup_date,
           COALESCE(q.grand_total, 0) AS grand_total,
+          COALESCE(NULLIF(u.name, ''), u.email) AS created_by_name,
           (SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count
         FROM quotations q
         LEFT JOIN customers c ON c.id = q.customer_id
+        LEFT JOIN users u ON u.id = q.created_by
         ORDER BY q.id DESC";
 
 $res = $conn->query($sql);
@@ -337,8 +339,9 @@ if ($res) {
         $itemCount = (int)($q['item_count'] ?? 0);
         $createdDate = date('d M Y', strtotime($q['created_at']));
         $followupDate = !empty($q['followup_date']) ? date('d M Y', strtotime($q['followup_date'])) : null;
-        
-        $searchData = strtolower($qtnCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $status);
+        $createdByName = htmlspecialchars($q['created_by_name'] ?? '');
+
+        $searchData = strtolower($qtnCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $status . ' ' . $createdByName);
       ?>
       <div class="qtn-card" data-search="<?= htmlspecialchars($searchData) ?>" data-status="<?= $status ?>">
         <div>
@@ -376,6 +379,12 @@ if ($res) {
               <span><i class="fas fa-box-open me-1 text-primary"></i> <strong><?= $itemCount ?></strong> <?= $itemCount === 1 ? 'line item' : 'line items' ?></span>
               <span><i class="far fa-calendar-alt me-1"></i> <?= $createdDate ?></span>
             </div>
+            <?php if ($createdByName): ?>
+            <div class="qtn-value-row">
+              <span><i class="fas fa-user-tie me-1"></i> Created By:</span>
+              <span class="text-dark font-weight-bold"><?= $createdByName ?></span>
+            </div>
+            <?php endif; ?>
             <?php if ($followupDate): ?>
             <div class="qtn-value-row">
               <span class="text-warning"><i class="fas fa-bell me-1"></i> Follow-up:</span>
@@ -425,6 +434,7 @@ if ($res) {
               <th>Company</th>
               <th>Phone</th>
               <th>Date</th>
+              <th>Created By</th>
               <th>Items</th>
               <th>Status</th>
               <th>Grand Total</th>
@@ -453,6 +463,7 @@ if ($res) {
               <td><?= htmlspecialchars($q['company'] ?? '-') ?></td>
               <td><?= htmlspecialchars($q['phone'] ?? '-') ?></td>
               <td><?= date('d-m-Y', strtotime($q['created_at'])) ?></td>
+              <td><?= htmlspecialchars($q['created_by_name'] ?? '-') ?></td>
               <td><span class="badge bg-light text-dark border"><?= (int)($q['item_count'] ?? 0) ?> items</span></td>
               <td>
                 <span class="qtn-status-pill <?= $isFinal ? 'status-final' : 'status-draft' ?>">
