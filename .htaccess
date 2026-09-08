@@ -1,0 +1,24 @@
+# Front-controller routing for Hostinger (LiteSpeed/Apache).
+# Mirrors router.php's logic, which is used for local dev via `php -S`.
+# The domain's document root must point at THIS folder (the project root),
+# not at /public.
+
+# Block direct access to sensitive files
+<FilesMatch "\.(db|sqlite)$">
+    Require all denied
+</FilesMatch>
+
+<Files "mysql_credentials.php">
+    Require all denied
+</Files>
+
+RewriteEngine On
+
+# Serve existing files/directories as-is (assets, src/*.php, api/*.php, etc.)
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Everything else (/, /login.php, /logout.php, short paths like /inventory.php)
+# goes through the same front controller used locally.
+RewriteRule ^(.*)$ router.php [L,QSA]

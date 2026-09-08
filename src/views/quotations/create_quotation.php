@@ -475,16 +475,12 @@ if ($products_res) {
                         <input type="hidden" name="grand_total" id="grand_total_input" value="0.00">
 
                         <!-- Submission Action Buttons -->
-                        <button type="submit" name="save_draft" class="btn btn-draft" id="saveDraftBtn">
+                        <button type="submit" name="save_draft" class="btn btn-gradient-submit" id="saveDraftBtn">
                             <i class="fas fa-save me-1"></i> Save as Draft
-                        </button>
-                        
-                        <button type="submit" name="save_final" class="btn btn-gradient-submit" id="finalizeBtn">
-                            <i class="fas fa-check-circle"></i> Save & Finalize Quotation
                         </button>
 
                         <div class="mt-3 p-2 text-center" style="background:#f8fafc; border-radius:6px; font-size:11px; color:#64748b;">
-                            <i class="fas fa-shield-alt text-success"></i> Stock is deducted only upon finalization.
+                            <i class="fas fa-shield-alt text-success"></i> Stock is deducted only when a draft is converted to an invoice.
                         </div>
                     </div>
                 </div>
@@ -666,19 +662,14 @@ $(document).on('click', '.remove_row', function () {
 
 // Form Submit Validation
 $('#quotationForm').on('submit', function (e) {
-    let hasStockIssue = false;
     let hasZeroQty = false;
 
     $('.product_row').each(function () {
         const prod = $(this).find('.product_select').val();
         if (prod) {
             const qty = parseFloat($(this).find('.qty').val()) || 0;
-            const stock = parseFloat($(this).data('stock')) || 0;
             if (qty <= 0) {
                 hasZeroQty = true;
-            }
-            if (qty > stock) {
-                hasStockIssue = true;
             }
         }
     });
@@ -686,12 +677,6 @@ $('#quotationForm').on('submit', function (e) {
     if (hasZeroQty) {
         e.preventDefault();
         alert('Please enter a valid quantity greater than 0 for all selected products.');
-        return;
-    }
-
-    if (hasStockIssue && $(document.activeElement).attr('name') === 'save_final') {
-        e.preventDefault();
-        alert('Cannot finalize quotation: One or more products exceed available warehouse stock.');
     }
 });
 </script>

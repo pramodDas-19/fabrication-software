@@ -404,6 +404,11 @@ if ($res) {
             <i class="fas fa-eye me-1"></i> View Details
           </a>
           <?php if (in_array($role, ['admin', 'sales'], true)): ?>
+            <?php if (!$isFinal): ?>
+              <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>" onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')" class="icon-action-btn" title="Convert to Invoice" style="color:#16845b; border-color:#bbf7d0;">
+                <i class="fas fa-file-invoice-dollar" style="font-size: 13px;"></i>
+              </a>
+            <?php endif; ?>
             <a href="quotation_edit.php?id=<?= $qtnId ?>" class="icon-action-btn" title="Edit Quotation">
               <i class="fas fa-pen text-warning" style="font-size: 13px;"></i>
             </a>
@@ -477,6 +482,11 @@ if ($res) {
                     <i class="fas fa-eye text-primary"></i>
                   </a>
                   <?php if (in_array($role, ['admin', 'sales'], true)): ?>
+                    <?php if (!$isFinal): ?>
+                      <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>" onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')" class="icon-action-btn" title="Convert to Invoice" style="color:#16845b; border-color:#bbf7d0;">
+                        <i class="fas fa-file-invoice-dollar"></i>
+                      </a>
+                    <?php endif; ?>
                     <a href="quotation_edit.php?id=<?= $qtnId ?>" class="icon-action-btn" title="Edit">
                       <i class="fas fa-pen text-warning"></i>
                     </a>
