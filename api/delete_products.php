@@ -49,6 +49,20 @@ try {
             continue;
         }
 
+        $locRes = $conn->query("SELECT location_code, quantity FROM product_locations WHERE product_id = $productId");
+        if ($locRes) {
+            while ($locRow = $locRes->fetch_assoc()) {
+                $qty = (int)$locRow['quantity'];
+                if ($qty > 0) {
+                    $code = $locRow['location_code'];
+                    $conn->query("UPDATE warehouse_locations
+                        SET used_units = MAX(0, used_units - $qty),
+                            status = CASE WHEN used_units - $qty <= 0 THEN 'empty' ELSE status END
+                        WHERE location_code = '$code'");
+                }
+            }
+        }
+
         $conn->query("DELETE FROM stock_logs WHERE product_id = $productId");
         $conn->query("DELETE FROM product_locations WHERE product_id = $productId");
         $conn->query("DELETE FROM product_variations WHERE product_id = $productId");

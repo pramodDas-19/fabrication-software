@@ -7,7 +7,7 @@ $redirectToJs = json_encode($redirectTo);
 if (isset($_GET['id'])) {
     $product_id = (int)$_GET['id'];
 
-    // Step 1: Check if the product is linked to any purchase_items
+    // Step 1: Check if the product is linked to any purchase or quotation items
     $check = $conn->query("SELECT * FROM purchase_items WHERE product_id = $product_id");
 
     if (!$check) {
@@ -21,7 +21,35 @@ if (isset($_GET['id'])) {
         exit;
     }
 
-    // Step 2: Delete product if not in use
+    $quotationCheck = $conn->query("SELECT * FROM quotation_items WHERE product_id = $product_id");
+    if ($quotationCheck && $quotationCheck->num_rows > 0) {
+        echo "<script>alert('Cannot delete: This product is linked to existing quotations.');
+              window.location.href=$redirectToJs;</script>";
+        exit;
+    }
+
+    // Step 2: Release the warehouse capacity this product's locations were holding
+    $locRes = $conn->query("SELECT location_code, quantity FROM product_locations WHERE product_id = $product_id");
+    if ($locRes) {
+        while ($locRow = $locRes->fetch_assoc()) {
+            $qty = (int)$locRow['quantity'];
+            if ($qty > 0) {
+                $code = $locRow['location_code'];
+                $conn->query("UPDATE warehouse_locations
+                    SET used_units = MAX(0, used_units - $qty),
+                        status = CASE WHEN used_units - $qty <= 0 THEN 'empty' ELSE status END
+                    WHERE location_code = '$code'");
+            }
+        }
+    }
+
+    // Step 3: Remove dependent rows (per-location stock, stock logs, variations, cut pieces) before deleting the product
+    $conn->query("DELETE FROM stock_logs WHERE product_id = $product_id");
+    $conn->query("DELETE FROM product_locations WHERE product_id = $product_id");
+    $conn->query("DELETE FROM product_variations WHERE product_id = $product_id");
+    $conn->query("DELETE FROM cut_pieces WHERE product_id = $product_id");
+
+    // Step 4: Delete product if not in use
     $delete = $conn->query("DELETE FROM products WHERE product_id = $product_id");
 
     if ($delete) {

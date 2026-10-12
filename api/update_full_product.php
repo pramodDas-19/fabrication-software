@@ -46,13 +46,48 @@ $priceUnit     = trim($conn->real_escape_string($_POST['price_unit'] ?? ''));
 $description   = trim($conn->real_escape_string($_POST['description'] ?? ''));
 $orderingInstructions = trim($conn->real_escape_string($_POST['ordering_instructions'] ?? ''));
 $deliveryInstructions = trim($conn->real_escape_string($_POST['delivery_instructions'] ?? ''));
-$storageLocation = strtoupper(trim($conn->real_escape_string($_POST['storage_location'] ?? '')));
-$zone          = trim($conn->real_escape_string($_POST['zone'] ?? ''));
 
-if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0 || $storageLocation === '') {
-    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, Selling Price and Storage Location are required.']);
+// Warehouse locations: parallel arrays of location code / quantity / zone, one entry per row in the form
+$rawLocations = $_POST['locations'] ?? [];
+$rawQtys      = $_POST['location_qty'] ?? [];
+$rawZones     = $_POST['location_zone'] ?? [];
+
+$newLocationMap = [];
+$primaryLocation = null;
+$primaryZone = '';
+foreach ($rawLocations as $i => $locCode) {
+    $locCode = strtoupper(trim($conn->real_escape_string($locCode)));
+    if ($locCode === '') {
+        continue;
+    }
+    $qty = (int)($rawQtys[$i] ?? 0);
+    if ($qty < 0) {
+        $qty = 0;
+    }
+    $zoneVal = trim($conn->real_escape_string($rawZones[$i] ?? ''));
+    if ($primaryLocation === null) {
+        $primaryLocation = $locCode;
+        $primaryZone = $zoneVal;
+    }
+    $newLocationMap[$locCode] = ($newLocationMap[$locCode] ?? 0) + $qty;
+}
+
+if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0 || $primaryLocation === null) {
+    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, Selling Price and at least one Storage Location are required.']);
     exit;
 }
+
+foreach (array_keys($newLocationMap) as $locCode) {
+    $locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$locCode'");
+    if (!$locCheck || $locCheck->num_rows === 0) {
+        echo json_encode(['status' => 'error', 'message' => "Storage location '$locCode' not found."]);
+        exit;
+    }
+}
+
+$storageLocation = $primaryLocation;
+$zone = $primaryZone;
+$totalQuantity = array_sum($newLocationMap);
 
 $catCheck = $conn->query("SELECT category_id FROM categories WHERE category_id = $categoryId");
 if (!$catCheck || $catCheck->num_rows === 0) {
@@ -66,12 +101,6 @@ if ($subcategoryId > 0) {
         echo json_encode(['status' => 'error', 'message' => 'Selected sub-category does not belong to the chosen category.']);
         exit;
     }
-}
-
-$locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$storageLocation'");
-if (!$locCheck || $locCheck->num_rows === 0) {
-    echo json_encode(['status' => 'error', 'message' => 'Selected storage location not found.']);
-    exit;
 }
 
 // Image Upload (optional - keep existing image if no new file provided)
@@ -105,6 +134,7 @@ $sql = "UPDATE products SET
             standard_size = '$standardSize',
             specifications = '$specifications',
             colour = '$colour',
+            quantity = $totalQuantity,
             rate = $sellingPrice,
             base_price = $basePrice,
             price_unit = '$priceUnit',
@@ -117,6 +147,33 @@ $sql = "UPDATE products SET
         WHERE product_id = $productId";
 
 if ($conn->query($sql)) {
+    // Reconcile per-location stock: diff old vs new assignments so shared warehouse
+    // capacity counters only move by the amount this product's placement actually changed.
+    $oldLocationMap = [];
+    $oldRes = $conn->query("SELECT location_code, quantity FROM product_locations WHERE product_id = $productId");
+    if ($oldRes) {
+        while ($oldRow = $oldRes->fetch_assoc()) {
+            $code = $oldRow['location_code'];
+            $oldLocationMap[$code] = ($oldLocationMap[$code] ?? 0) + (int)$oldRow['quantity'];
+        }
+    }
+
+    $affectedCodes = array_unique(array_merge(array_keys($oldLocationMap), array_keys($newLocationMap)));
+    foreach ($affectedCodes as $code) {
+        $delta = ($newLocationMap[$code] ?? 0) - ($oldLocationMap[$code] ?? 0);
+        if ($delta !== 0) {
+            $conn->query("UPDATE warehouse_locations
+                SET used_units = MAX(0, used_units + ($delta)),
+                    status = CASE WHEN used_units + ($delta) <= 0 THEN 'empty' ELSE 'occupied' END
+                WHERE location_code = '$code'");
+        }
+    }
+
+    $conn->query("DELETE FROM product_locations WHERE product_id = $productId");
+    foreach ($newLocationMap as $code => $qty) {
+        $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$code', $qty)");
+    }
+
     echo json_encode([
         'status' => 'success',
         'message' => 'Product updated successfully.',

@@ -293,24 +293,44 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
             <!-- Warehouse Location -->
             <div class="form-section">
-                <div class="form-section-title">Warehouse Location</div>
-                <div class="row">
-                    <div class="col-lg-4 col-sm-6 col-12">
-                        <div class="form-group">
-                            <label>Storage Location <span class="required-field">*</span></label>
-                            <select name="storage_location" id="storage_location_select" class="form-control" required>
-                                <option value="">Select Location</option>
-                            </select>
+                <div class="form-section-title">Warehouse Location(s)</div>
+                <div id="locationRows">
+                    <div class="row location-row align-items-end mb-2">
+                        <div class="col-lg-4 col-sm-6 col-12">
+                            <div class="form-group">
+                                <label>Storage Location <span class="required-field">*</span></label>
+                                <select name="locations[]" class="form-control location-select">
+                                    <option value="">Select Location</option>
+                                </select>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="col-lg-4 col-sm-6 col-12">
-                        <div class="form-group">
-                            <label>Zone/Area</label>
-                            <input type="text" name="zone" class="form-control" placeholder="e.g., Steel Yard East">
+                        <div class="col-lg-3 col-sm-6 col-12">
+                            <div class="form-group">
+                                <label>Quantity at Location</label>
+                                <input type="number" min="0" name="location_qty[]" class="form-control" placeholder="e.g., 50">
+                            </div>
+                        </div>
+
+                        <div class="col-lg-3 col-sm-6 col-12">
+                            <div class="form-group">
+                                <label>Zone/Area</label>
+                                <input type="text" name="location_zone[]" class="form-control" placeholder="e.g., Steel Yard East">
+                            </div>
+                        </div>
+
+                        <div class="col-lg-2 col-sm-6 col-12">
+                            <div class="form-group">
+                                <button type="button" class="btn btn-outline-danger btn-remove-location" style="display:none;" title="Remove Location">
+                                    <i class="fas fa-trash-alt"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="addLocationRow">
+                    <i class="fas fa-plus me-1"></i> Add Another Location
+                </button>
             </div>
 
             <!-- Product Images -->
@@ -384,18 +404,35 @@ function loadCategoryOptions() {
     });
 }
 
+let locationOptionsHtml = '<option value="">Select Location</option>';
+
 function loadLocationOptions() {
     $.getJSON('/api/get_locations.php', function(res) {
         if (res.status !== 'success') {
             return;
         }
-        const locSelect = $('#storage_location_select');
-        locSelect.empty().append('<option value="">Select Location</option>');
+        let html = '<option value="">Select Location</option>';
         (res.data || []).forEach(loc => {
             const label = (loc.row_name ? loc.row_name + ' - ' : '') + loc.location_code;
-            locSelect.append(`<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`);
+            html += `<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`;
         });
+        locationOptionsHtml = html;
+        $('.location-select').html(locationOptionsHtml);
     });
+}
+
+function updateRemoveLocationButtons() {
+    const $rows = $('#locationRows .location-row');
+    $rows.find('.btn-remove-location').toggle($rows.length > 1);
+}
+
+function addLocationRow() {
+    const $newRow = $('#locationRows .location-row').first().clone();
+    $newRow.find('.location-select').html(locationOptionsHtml).val('');
+    $newRow.find('input[name="location_qty[]"]').val('');
+    $newRow.find('input[name="location_zone[]"]').val('');
+    $('#locationRows').append($newRow);
+    updateRemoveLocationButtons();
 }
 
 $(document).ready(function() {
@@ -407,6 +444,16 @@ $(document).ready(function() {
 
     loadCategoryOptions();
     loadLocationOptions();
+    updateRemoveLocationButtons();
+
+    $('#addLocationRow').on('click', addLocationRow);
+
+    $(document).on('click', '.btn-remove-location', function() {
+        if ($('#locationRows .location-row').length > 1) {
+            $(this).closest('.location-row').remove();
+            updateRemoveLocationButtons();
+        }
+    });
 
     // Load subcategories based on category selection
     $('#category_select').on('change', function() {
@@ -431,6 +478,13 @@ $(document).ready(function() {
         const measurementMethod = $('input[name="measurement_method"]:checked').val();
         if (!measurementMethod) {
             alert('Please select a measurement method');
+            return false;
+        }
+
+        // Validate at least one warehouse location is selected
+        const hasLocation = $('.location-select').toArray().some(el => $(el).val());
+        if (!hasLocation) {
+            alert('Please select at least one warehouse location');
             return false;
         }
 

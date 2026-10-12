@@ -38,7 +38,7 @@ $products_res = $conn->query("
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
     LEFT JOIN subcategories s ON p.subcategory_id = s.subcategory_id
-    ORDER BY p.product_name ASC
+    ORDER BY c.category_name ASC, s.subcategory_name ASC, p.product_name ASC
 ");
 $products = [];
 if ($products_res) {
@@ -46,6 +46,30 @@ if ($products_res) {
         $products[] = $p;
     }
 }
+
+// Fetch per-product warehouse location assignments (a product can be stored in multiple locations)
+$productLocationsMap = [];
+$plRes = $conn->query("SELECT product_id, location_code, quantity FROM product_locations ORDER BY id ASC");
+if ($plRes) {
+    while ($pl = $plRes->fetch_assoc()) {
+        $productLocationsMap[$pl['product_id']][] = [
+            'code' => $pl['location_code'],
+            'qty' => (int)$pl['quantity']
+        ];
+    }
+}
+
+// Attach a resolved location list to every product, falling back to the legacy single location_code column
+foreach ($products as &$p) {
+    if (!empty($productLocationsMap[$p['product_id']])) {
+        $p['locations'] = $productLocationsMap[$p['product_id']];
+    } elseif (!empty($p['location_code'])) {
+        $p['locations'] = [['code' => $p['location_code'], 'qty' => (int)$p['quantity']]];
+    } else {
+        $p['locations'] = [];
+    }
+}
+unset($p);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -280,6 +304,76 @@ if ($products_res) {
         font-size: 13px;
         border-bottom: 1px solid #f0f2f5;
     }
+    .category-block {
+        margin-bottom: 24px;
+    }
+    .category-section-title {
+        background: #1E5AA8;
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .4px;
+        padding: 10px 16px;
+        border-radius: 10px 10px 0 0;
+    }
+    .category-block .table-responsive {
+        border: 1px solid #e2e8f0;
+        border-top: none;
+        border-radius: 0 0 10px 10px;
+        overflow-x: auto;
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+    }
+    .category-block .table-responsive::-webkit-scrollbar {
+        height: 8px;
+    }
+    .category-block .table-responsive::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 4px;
+    }
+    .category-block .table-responsive::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+    }
+    .category-block .product-list-table {
+        min-width: 1050px;
+        margin-bottom: 0;
+    }
+
+    /* Excel-style inline price editing */
+    .editable-price-cell {
+        font-weight: 700;
+        color: #16845b;
+        cursor: cell;
+        position: relative;
+    }
+    .editable-price-cell:hover {
+        background: #fffbeb;
+        outline: 1px dashed #F08A2E;
+        outline-offset: -3px;
+    }
+    .editable-price-cell.saving {
+        opacity: 0.6;
+        pointer-events: none;
+    }
+    .editable-price-cell.save-success {
+        animation: priceSaved 0.9s ease;
+    }
+    @keyframes priceSaved {
+        0% { background: #dcfce7; }
+        100% { background: transparent; }
+    }
+    .price-edit-input {
+        width: 110px;
+        padding: 4px 6px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #1e293b;
+        border: 2px solid #1E5AA8;
+        border-radius: 6px;
+        outline: none;
+        box-shadow: 0 0 0 3px rgba(30,90,168,0.15);
+    }
 </style>
 <body>
 <div id="global-loader"><div class="whirly-loader"></div></div>
@@ -311,6 +405,9 @@ if ($products_res) {
             <a href="add_product.php" class="btn btn-added" style="background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%); color: #fff; font-weight: 600; border: none; border-radius: 8px; padding: 8px 18px;">
                 <i class="fas fa-plus me-1"></i> Add Product
             </a>
+            <button type="button" class="btn btn-outline-primary" id="bulk-price-selected-products" style="display:none; border-radius: 8px; font-weight: 600;" disabled>
+                <i class="fas fa-tag me-1"></i> Change Price
+            </button>
             <button type="button" class="btn btn-outline-danger" id="delete-selected-products" style="display:none; border-radius: 8px; font-weight: 600;" disabled>
                 <i class="fas fa-trash-alt me-1"></i> Delete Selected
             </button>
@@ -363,21 +460,24 @@ if ($products_res) {
                 $calcMode = $modeMap[$row['calculation_mode']] ?? (ucwords(str_replace('_', ' ', $row['calculation_mode'] ?: 'Standard')));
                 $unitShort = str_replace('Per ', '', $calcMode);
                 $qty = (int)$row['quantity'];
+                $locCodes = array_column($row['locations'], 'code');
+                $locCodesDisplay = !empty($locCodes) ? implode(', ', $locCodes) : 'Unassigned';
+                $locCodesSearch = implode(' ', array_map('strtolower', $locCodes));
             ?>
-                <div class="prod-card" 
+                <div class="prod-card"
                      data-name="<?= strtolower(htmlspecialchars($row['product_name'] ?? '')) ?>"
                      data-cat="<?= strtolower(htmlspecialchars($row['category_name'] ?? '')) ?>"
                      data-brand="<?= strtolower(htmlspecialchars($row['brand_name'] ?? '')) ?>"
                      data-mode="<?= htmlspecialchars($row['calculation_mode'] ?? '') ?>"
-                     data-loc="<?= strtolower(htmlspecialchars($row['location_code'] ?? '')) ?>"
+                     data-loc="<?= strtolower(htmlspecialchars($locCodesSearch)) ?>"
                      data-size="<?= strtolower(htmlspecialchars($row['standard_size'] ?? '')) ?>"
                      data-stock="<?= $qty > 0 ? 'in_stock' : 'out_of_stock' ?>">
                     
                     <div>
                         <div class="prod-card-top">
                             <span class="brand-tag"><?= htmlspecialchars($row['brand_name'] ?: 'Standard') ?></span>
-                            <span class="cat-tag" title="<?= htmlspecialchars($row['category_name'] ?? 'General') ?>">
-                                <?= htmlspecialchars($row['category_name'] ?? 'General') ?>
+                            <span class="cat-tag" title="<?= htmlspecialchars($row['category_name'] ?? 'General') ?><?= $row['subcategory_name'] ? ' / ' . htmlspecialchars($row['subcategory_name']) : '' ?>">
+                                <?= htmlspecialchars($row['category_name'] ?? 'General') ?><?php if ($row['subcategory_name']): ?> / <?= htmlspecialchars($row['subcategory_name']) ?><?php endif; ?>
                             </span>
                         </div>
 
@@ -402,8 +502,8 @@ if ($products_res) {
                             </div>
                             <div class="spec-item">
                                 <span class="spec-label">Storage Yard</span>
-                                <span class="spec-val" style="color:#3730a3;">
-                                    <i class="fas fa-map-marker-alt" style="font-size:10px;"></i> <?= htmlspecialchars($row['location_code'] ?: 'Unassigned') ?>
+                                <span class="spec-val" style="color:#3730a3;" title="<?= htmlspecialchars($locCodesDisplay) ?>">
+                                    <i class="fas fa-map-marker-alt" style="font-size:10px;"></i> <?= htmlspecialchars($locCodesDisplay) ?>
                                 </span>
                             </div>
                         </div>
@@ -445,92 +545,141 @@ if ($products_res) {
 
     <!-- 2. Table View (Secondary Alternative) -->
     <div class="table-view-container" id="productTableView">
-        <div class="table-responsive">
-            <table class="table product-list-table" id="productTable">
-                <thead>
-                    <tr>
-                        <th style="width: 36px;">
-                            <label class="checkboxs">
-                                <input type="checkbox" id="select-all" aria-label="Select all products">
-                                <span class="checkmarks"></span>
-                            </label>
-                        </th>
-                        <th>Product Name</th>
-                        <th>Category</th>
-                        <th>Mode</th>
-                        <th>Brand</th>
-                        <th>Location</th>
-                        <th>Quantity</th>
-                        <th>Weight</th>
-                        <th>Price / Rate</th>
-                        <th class="text-end">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($products as $row): 
-                        $modeMap = [
-                            'per_piece' => 'Per Piece',
-                            'per_meter' => 'Per Meter',
-                            'per_foot' => 'Per Foot',
-                            'per_kg' => 'Per Kg'
-                        ];
-                        $calcMode = $modeMap[$row['calculation_mode']] ?? (ucwords(str_replace('_', ' ', $row['calculation_mode'] ?: 'Standard')));
-                        $unitShort = str_replace('Per ', '', $calcMode);
-                        $qty = (int)$row['quantity'];
-                    ?>
-                        <tr data-name="<?= strtolower(htmlspecialchars($row['product_name'] ?? '')) ?>"
-                            data-cat="<?= strtolower(htmlspecialchars($row['category_name'] ?? '')) ?>"
-                            data-brand="<?= strtolower(htmlspecialchars($row['brand_name'] ?? '')) ?>"
-                            data-mode="<?= htmlspecialchars($row['calculation_mode'] ?? '') ?>"
-                            data-loc="<?= strtolower(htmlspecialchars($row['location_code'] ?? '')) ?>"
-                            data-size="<?= strtolower(htmlspecialchars($row['standard_size'] ?? '')) ?>"
-                            data-stock="<?= $qty > 0 ? 'in_stock' : 'out_of_stock' ?>">
-                            <td>
-                                <label class="checkboxs">
-                                    <input type="checkbox" class="product-checkbox" value="<?= (int)$row['product_id'] ?>">
-                                    <span class="checkmarks"></span>
-                                </label>
-                            </td>
-                            <td>
-                                <a href="product_card.php?id=<?= $row['product_id'] ?>" style="font-weight: 600; color: #1E5AA8;">
-                                    <?= htmlspecialchars($row['product_name']) ?>
-                                </a>
-                            </td>
-                            <td><span class="cat-tag"><?= htmlspecialchars($row['category_name'] ?? 'General') ?></span></td>
-                            <td><?= htmlspecialchars($calcMode) ?></td>
-                            <td><?= htmlspecialchars($row['brand_name'] ?: 'Standard') ?></td>
-                            <td><span class="badge bg-light text-dark"><i class="fas fa-map-marker-alt"></i> <?= htmlspecialchars($row['location_code'] ?: 'Unassigned') ?></span></td>
-                            <td>
-                                <span class="badge <?= $qty > 0 ? 'bg-success' : 'bg-danger' ?> px-2 py-1">
-                                    <?= $qty ?>
-                                </span>
-                            </td>
-                            <td><?= htmlspecialchars($row['weight'] ?: '-') ?></td>
-                            <td style="font-weight: 700; color: #16845b;">
-                                ₹<?= number_format((float)$row['rate'], 2) ?> <small class="text-muted">/ <?= htmlspecialchars($unitShort) ?></small>
-                            </td>
-                            <td class="text-end">
-                                <div class="btn-group" role="group">
-                                    <a class="btn btn-sm btn-outline-primary" href="product_card.php?id=<?= $row['product_id'] ?>" title="View Card">
-                                        <i class="fas fa-eye"></i>
-                                    </a>
-                                    <a class="btn btn-sm btn-outline-info" href="update_product.php?id=<?= $row['product_id'] ?>" title="Edit">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
-                                    <a class="btn btn-sm btn-outline-danger" href="/api/delete_product.php?id=<?= $row['product_id'] ?>" onclick="return confirm('Delete this product?');" title="Delete">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </a>
-                                </div>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
+        <?php
+        // Group already-sorted products by category so each category renders as its own titled table
+        $productsByCategory = [];
+        foreach ($products as $row) {
+            $productsByCategory[$row['category_name'] ?: 'General'][] = $row;
+        }
+        ?>
+        <?php foreach ($productsByCategory as $catName => $catProducts): ?>
+            <div class="category-block" data-category-name="<?= strtolower(htmlspecialchars($catName)) ?>">
+                <div class="category-section-title">
+                    <i class="fas fa-folder-open me-1"></i> <?= htmlspecialchars($catName) ?>
+                </div>
+                <div class="table-responsive">
+                    <table class="table product-list-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 36px;">
+                                    <label class="checkboxs">
+                                        <input type="checkbox" class="select-all-group" aria-label="Select all products in <?= htmlspecialchars($catName) ?>">
+                                        <span class="checkmarks"></span>
+                                    </label>
+                                </th>
+                                <th>Product Name</th>
+                                <th>Subcategory</th>
+                                <th>Mode</th>
+                                <th>Brand</th>
+                                <th>Location</th>
+                                <th>Quantity</th>
+                                <th>Weight</th>
+                                <th>Price / Rate</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($catProducts as $row):
+                                $modeMap = [
+                                    'per_piece' => 'Per Piece',
+                                    'per_meter' => 'Per Meter',
+                                    'per_foot' => 'Per Foot',
+                                    'per_kg' => 'Per Kg'
+                                ];
+                                $calcMode = $modeMap[$row['calculation_mode']] ?? (ucwords(str_replace('_', ' ', $row['calculation_mode'] ?: 'Standard')));
+                                $unitShort = str_replace('Per ', '', $calcMode);
+                                $qty = (int)$row['quantity'];
+                                $locCodes = array_column($row['locations'], 'code');
+                                $locCodesSearch = implode(' ', array_map('strtolower', $locCodes));
+                            ?>
+                                <tr data-name="<?= strtolower(htmlspecialchars($row['product_name'] ?? '')) ?>"
+                                    data-cat="<?= strtolower(htmlspecialchars($row['category_name'] ?? '')) ?>"
+                                    data-brand="<?= strtolower(htmlspecialchars($row['brand_name'] ?? '')) ?>"
+                                    data-mode="<?= htmlspecialchars($row['calculation_mode'] ?? '') ?>"
+                                    data-loc="<?= strtolower(htmlspecialchars($locCodesSearch)) ?>"
+                                    data-size="<?= strtolower(htmlspecialchars($row['standard_size'] ?? '')) ?>"
+                                    data-stock="<?= $qty > 0 ? 'in_stock' : 'out_of_stock' ?>">
+                                    <td>
+                                        <label class="checkboxs">
+                                            <input type="checkbox" class="product-checkbox" value="<?= (int)$row['product_id'] ?>">
+                                            <span class="checkmarks"></span>
+                                        </label>
+                                    </td>
+                                    <td>
+                                        <a href="product_card.php?id=<?= $row['product_id'] ?>" style="font-weight: 600; color: #1E5AA8;">
+                                            <?= htmlspecialchars($row['product_name']) ?>
+                                        </a>
+                                    </td>
+                                    <td><?= htmlspecialchars($row['subcategory_name'] ?: '-') ?></td>
+                                    <td><?= htmlspecialchars($calcMode) ?></td>
+                                    <td><?= htmlspecialchars($row['brand_name'] ?: 'Standard') ?></td>
+                                    <td>
+                                        <?php if (!empty($row['locations'])): ?>
+                                            <?php foreach ($row['locations'] as $loc): ?>
+                                                <span class="badge bg-light text-dark me-1 mb-1" title="Quantity: <?= (int)$loc['qty'] ?>"><i class="fas fa-map-marker-alt"></i> <?= htmlspecialchars($loc['code']) ?></span>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
+                                            <span class="badge bg-light text-dark">Unassigned</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <span class="badge <?= $qty > 0 ? 'bg-success' : 'bg-danger' ?> px-2 py-1">
+                                            <?= $qty ?>
+                                        </span>
+                                    </td>
+                                    <td><?= htmlspecialchars($row['weight'] ?: '-') ?></td>
+                                    <td class="editable-price-cell" data-product-id="<?= (int)$row['product_id'] ?>" data-rate="<?= (float)$row['rate'] ?>" title="Click to edit price">
+                                        <span class="price-display">₹<?= number_format((float)$row['rate'], 2) ?></span> <small class="text-muted">/ <?= htmlspecialchars($unitShort) ?></small>
+                                    </td>
+                                    <td class="text-end">
+                                        <div class="btn-group" role="group">
+                                            <a class="btn btn-sm btn-outline-primary" href="product_card.php?id=<?= $row['product_id'] ?>" title="View Card">
+                                                <i class="fas fa-eye"></i>
+                                            </a>
+                                            <a class="btn btn-sm btn-outline-info" href="update_product.php?id=<?= $row['product_id'] ?>" title="Edit">
+                                                <i class="fas fa-edit"></i>
+                                            </a>
+                                            <a class="btn btn-sm btn-outline-danger" href="/api/delete_product.php?id=<?= $row['product_id'] ?>" onclick="return confirm('Delete this product?');" title="Delete">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        <?php endforeach; ?>
     </div>
 
 </div>
 </div>
+</div>
+
+<!-- Bulk Price Change Modal -->
+<div class="modal fade" id="bulkPriceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 14px; border: none;">
+            <div class="modal-header" style="border-bottom: 1px solid #f0f2f5;">
+                <h5 class="modal-title" style="font-weight: 700; color: #1E5AA8;">
+                    <i class="fas fa-tag me-1"></i> Change Price
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2" style="font-size: 14px; color: #475569;">
+                    Set a new price for <strong id="bulkPriceCount">0</strong> selected product(s).
+                </p>
+                <label class="form-label" style="font-size: 12.5px; font-weight: 600; color: #64748b;">New Price (₹)</label>
+                <input type="number" step="0.01" min="0" class="form-control" id="bulkPriceInput" placeholder="e.g. 450.00">
+            </div>
+            <div class="modal-footer" style="border-top: 1px solid #f0f2f5;">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" style="border-radius: 8px; font-weight: 600;">Cancel</button>
+                <button type="button" class="btn btn-primary" id="applyBulkPriceBtn" style="border-radius: 8px; font-weight: 600; background: #1E5AA8; border-color: #1E5AA8;">Apply to Selected</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
@@ -543,6 +692,7 @@ function switchView(mode) {
         $('#btnGridView').addClass('active');
         $('#btnTableView').removeClass('active');
         $('#delete-selected-products').hide();
+        $('#bulk-price-selected-products').hide();
         localStorage.setItem('product_view_mode', 'grid');
     } else {
         $('#productCardGrid').hide();
@@ -550,6 +700,7 @@ function switchView(mode) {
         $('#btnTableView').addClass('active');
         $('#btnGridView').removeClass('active');
         $('#delete-selected-products').show();
+        $('#bulk-price-selected-products').show();
         localStorage.setItem('product_view_mode', 'table');
     }
 }
@@ -587,13 +738,19 @@ $('#catalogSearch, #categoryFilter, #modeFilter, #stockFilter').on('input change
         }
     });
 
-    // Filter Table Rows
-    $('#productTable tbody tr').each(function() {
+    // Filter Table Rows (each category has its own table)
+    $('.product-list-table tbody tr').each(function() {
         if (matchElement(this)) {
             $(this).show();
         } else {
             $(this).hide();
         }
+    });
+
+    // Hide/show entire category block based on whether any of its product rows are visible
+    $('.category-block').each(function() {
+        const hasVisible = $(this).find('tbody tr:visible').length > 0;
+        $(this).toggle(hasVisible);
     });
 });
 
@@ -603,7 +760,8 @@ function resetCatalogFilters() {
     $('#modeFilter').val('');
     $('#stockFilter').val('');
     $('#productCardGrid .prod-card').show();
-    $('#productTable tbody tr').show();
+    $('.category-block').show();
+    $('.product-list-table tbody tr').show();
 }
 
 // Initialize View Mode Preference
@@ -611,18 +769,23 @@ $(function() {
     const savedMode = localStorage.getItem('product_view_mode') || 'grid';
     switchView(savedMode);
 
-    // Bulk delete handlers for table view
-    const selectAll = $('#select-all');
+    // Bulk delete / bulk price handlers for table view (one "select all" checkbox per category table)
     const deleteButton = $('#delete-selected-products');
+    const bulkPriceButton = $('#bulk-price-selected-products');
 
     function updateBulkDeleteState() {
         const checkedCount = $('.product-checkbox:checked').length;
         deleteButton.prop('disabled', checkedCount === 0);
-        selectAll.prop('checked', $('.product-checkbox').length > 0 && checkedCount === $('.product-checkbox').length);
+        bulkPriceButton.prop('disabled', checkedCount === 0);
+
+        $('.select-all-group').each(function () {
+            const $checkboxes = $(this).closest('table').find('.product-checkbox');
+            $(this).prop('checked', $checkboxes.length > 0 && $checkboxes.filter(':checked').length === $checkboxes.length);
+        });
     }
 
-    selectAll.on('change', function () {
-        $('.product-checkbox').prop('checked', this.checked);
+    $(document).on('change', '.select-all-group', function () {
+        $(this).closest('table').find('.product-checkbox').prop('checked', this.checked);
         updateBulkDeleteState();
     });
 
@@ -651,6 +814,156 @@ $(function() {
             alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to delete selected products.');
             updateBulkDeleteState();
         });
+    });
+
+    // Bulk price change for selected (or "select all") products
+    bulkPriceButton.on('click', function () {
+        const checkedCount = $('.product-checkbox:checked').length;
+        if (!checkedCount) {
+            alert('Please select at least one product.');
+            return;
+        }
+        $('#bulkPriceCount').text(checkedCount);
+        $('#bulkPriceInput').val('');
+        $('#bulkPriceModal').modal('show');
+    });
+
+    $('#applyBulkPriceBtn').on('click', function () {
+        const productIds = $('.product-checkbox:checked').map(function () { return this.value; }).get();
+        const newRate = parseFloat($('#bulkPriceInput').val());
+
+        if (!productIds.length) {
+            alert('Please select at least one product.');
+            return;
+        }
+        if (isNaN(newRate) || newRate < 0) {
+            alert('Enter a valid price.');
+            return;
+        }
+
+        const $btn = $(this);
+        $btn.prop('disabled', true).text('Applying…');
+
+        $.ajax({
+            url: '/api/bulk_update_price.php',
+            type: 'POST',
+            data: { product_ids: productIds, rate: newRate },
+            dataType: 'json'
+        }).done(function (response) {
+            if (response.status === 'success') {
+                // Reflect the new price on every affected row without a full page reload
+                productIds.forEach(function (id) {
+                    const $cell = $('.editable-price-cell[data-product-id="' + id + '"]');
+                    $cell.attr('data-rate', response.rate);
+                    $cell.find('.price-display').text('₹' + response.rate_formatted);
+                    $cell.addClass('save-success');
+                    setTimeout(function () { $cell.removeClass('save-success'); }, 900);
+                });
+                $('#bulkPriceModal').modal('hide');
+                alert(response.message || 'Prices updated.');
+            } else {
+                alert(response.message || 'Unable to update prices.');
+            }
+        }).fail(function (xhr) {
+            alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to update prices.');
+        }).always(function () {
+            $btn.prop('disabled', false).text('Apply to Selected');
+        });
+    });
+
+    // Excel-style inline price editing in the table view
+    function restorePriceDisplay($cell, rate) {
+        const text = parseFloat(rate).toFixed(2);
+        $cell.find('.price-edit-input').replaceWith('<span class="price-display">₹' + text + '</span>');
+    }
+
+    function focusNextPriceCell($cell) {
+        const $nextRow = $cell.closest('tr').nextAll('tr:visible').first();
+        const $nextCell = $nextRow.find('.editable-price-cell');
+        if ($nextCell.length) {
+            $nextCell.trigger('click');
+        }
+    }
+
+    function commitPriceEdit($cell, $input, moveNext) {
+        if ($input.data('committed')) return;
+        $input.data('committed', true);
+
+        const oldRate = parseFloat($cell.attr('data-rate'));
+        const newRate = parseFloat($input.val());
+        const productId = $cell.data('product-id');
+
+        if (isNaN(newRate) || newRate < 0) {
+            alert('Enter a valid price.');
+            restorePriceDisplay($cell, oldRate);
+            return;
+        }
+
+        if (newRate === oldRate) {
+            restorePriceDisplay($cell, oldRate);
+            if (moveNext) focusNextPriceCell($cell);
+            return;
+        }
+
+        $cell.addClass('saving');
+        $.ajax({
+            url: '/api/update_product_price.php',
+            type: 'POST',
+            data: { product_id: productId, rate: newRate },
+            dataType: 'json'
+        }).done(function (response) {
+            if (response.status === 'success') {
+                $cell.attr('data-rate', response.rate);
+                restorePriceDisplay($cell, response.rate);
+                $cell.addClass('save-success');
+                setTimeout(function () { $cell.removeClass('save-success'); }, 900);
+            } else {
+                alert(response.message || 'Unable to update price.');
+                restorePriceDisplay($cell, oldRate);
+            }
+        }).fail(function (xhr) {
+            alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to update price.');
+            restorePriceDisplay($cell, oldRate);
+        }).always(function () {
+            $cell.removeClass('saving');
+            if (moveNext) focusNextPriceCell($cell);
+        });
+    }
+
+    $(document).on('click', '.editable-price-cell', function () {
+        const $cell = $(this);
+        if ($cell.find('.price-edit-input').length) return;
+
+        const currentRate = parseFloat($cell.attr('data-rate'));
+        const $input = $('<input type="number" step="0.01" min="0" class="price-edit-input">').val(currentRate);
+        $cell.find('.price-display').replaceWith($input);
+        $input.trigger('focus').select();
+    });
+
+    $(document).on('keydown', '.price-edit-input', function (e) {
+        const $input = $(this);
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            $input.data('action', 'enter');
+            $input.trigger('blur');
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            $input.data('action', 'escape');
+            $input.trigger('blur');
+        }
+    });
+
+    $(document).on('blur', '.price-edit-input', function () {
+        const $input = $(this);
+        const $cell = $input.closest('.editable-price-cell');
+        const action = $input.data('action') || 'blur';
+
+        if (action === 'escape') {
+            restorePriceDisplay($cell, $cell.attr('data-rate'));
+            return;
+        }
+
+        commitPriceEdit($cell, $input, action === 'enter');
     });
 });
 </script>

@@ -33,13 +33,42 @@ $priceUnit     = trim($conn->real_escape_string($_POST['price_unit'] ?? ''));
 $description   = trim($conn->real_escape_string($_POST['description'] ?? ''));
 $orderingInstructions = trim($conn->real_escape_string($_POST['ordering_instructions'] ?? ''));
 $deliveryInstructions = trim($conn->real_escape_string($_POST['delivery_instructions'] ?? ''));
-$storageLocation = strtoupper(trim($conn->real_escape_string($_POST['storage_location'] ?? '')));
-$zone          = trim($conn->real_escape_string($_POST['zone'] ?? ''));
 
-if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0 || $storageLocation === '') {
-    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, Selling Price and Storage Location are required.']);
+// Warehouse locations: parallel arrays of location code / quantity / zone, one entry per row added in the form
+$rawLocations = $_POST['locations'] ?? [];
+$rawQtys      = $_POST['location_qty'] ?? [];
+$rawZones     = $_POST['location_zone'] ?? [];
+
+$locationEntries = [];
+foreach ($rawLocations as $i => $locCode) {
+    $locCode = strtoupper(trim($conn->real_escape_string($locCode)));
+    if ($locCode === '') {
+        continue;
+    }
+    $qty = (int)($rawQtys[$i] ?? 0);
+    if ($qty < 0) {
+        $qty = 0;
+    }
+    $zoneVal = trim($conn->real_escape_string($rawZones[$i] ?? ''));
+    $locationEntries[] = ['code' => $locCode, 'qty' => $qty, 'zone' => $zoneVal];
+}
+
+if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0 || empty($locationEntries)) {
+    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, Selling Price and at least one Storage Location are required.']);
     exit;
 }
+
+foreach ($locationEntries as $entry) {
+    $locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '{$entry['code']}'");
+    if (!$locCheck || $locCheck->num_rows === 0) {
+        echo json_encode(['status' => 'error', 'message' => "Storage location '{$entry['code']}' not found."]);
+        exit;
+    }
+}
+
+$storageLocation = $locationEntries[0]['code'];
+$zone = $locationEntries[0]['zone'];
+$totalQuantity = array_sum(array_column($locationEntries, 'qty'));
 
 $catCheck = $conn->query("SELECT category_id FROM categories WHERE category_id = $categoryId");
 if (!$catCheck || $catCheck->num_rows === 0) {
@@ -53,12 +82,6 @@ if ($subcategoryId > 0) {
         echo json_encode(['status' => 'error', 'message' => 'Selected sub-category does not belong to the chosen category.']);
         exit;
     }
-}
-
-$locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$storageLocation'");
-if (!$locCheck || $locCheck->num_rows === 0) {
-    echo json_encode(['status' => 'error', 'message' => 'Selected storage location not found.']);
-    exit;
 }
 
 // Image Upload (optional)
@@ -87,15 +110,24 @@ $sql = "INSERT INTO products
          location_code, zone, image)
         VALUES
         ($categoryId, $subcategoryValue, '$productName', '$measurementMethod', '$brand', '$qualityGrade',
-         0, '$weightPerPiece', '$size', '$standardSize', '$specifications', '$colour',
+         $totalQuantity, '$weightPerPiece', '$size', '$standardSize', '$specifications', '$colour',
          $sellingPrice, $basePrice, '$priceUnit', '$description', '$orderingInstructions', '$deliveryInstructions',
          '$storageLocation', '$zone', '$imgFile')";
 
 if ($conn->query($sql)) {
+    $newProductId = $conn->insert_id();
+
+    foreach ($locationEntries as $entry) {
+        $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($newProductId, '{$entry['code']}', {$entry['qty']})");
+        if ($entry['qty'] > 0) {
+            $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + {$entry['qty']} WHERE location_code = '{$entry['code']}'");
+        }
+    }
+
     echo json_encode([
         'status' => 'success',
         'message' => 'Product added successfully.',
-        'product_id' => $conn->insert_id(),
+        'product_id' => $newProductId,
         'product_name' => $productName
     ]);
 } else {

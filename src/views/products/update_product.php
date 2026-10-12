@@ -36,6 +36,30 @@ function normalizeCalcMode($mode) {
 $currentCalcMode = normalizeCalcMode($product['calculation_mode'] ?? '');
 $existingImage = $product['image'] ?? '';
 $imageExists = !empty($existingImage) && file_exists(__DIR__ . '/../../../public/uploads/product_images/' . $existingImage);
+
+// Load existing per-location stock assignments for this product
+$existingLocations = [];
+$locRes = $conn->query("SELECT location_code, quantity FROM product_locations WHERE product_id = $product_id ORDER BY id ASC");
+if ($locRes) {
+    while ($locRow = $locRes->fetch_assoc()) {
+        $existingLocations[] = [
+            'code' => $locRow['location_code'],
+            'qty' => (int)$locRow['quantity'],
+            'zone' => $product['zone'] ?? ''
+        ];
+    }
+}
+// Fall back to the legacy single-location columns if no product_locations rows exist yet
+if (empty($existingLocations) && !empty($product['location_code'])) {
+    $existingLocations[] = [
+        'code' => $product['location_code'],
+        'qty' => (int)($product['quantity'] ?? 0),
+        'zone' => $product['zone'] ?? ''
+    ];
+}
+if (empty($existingLocations)) {
+    $existingLocations[] = ['code' => '', 'qty' => '', 'zone' => ''];
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -323,24 +347,46 @@ $imageExists = !empty($existingImage) && file_exists(__DIR__ . '/../../../public
 
             <!-- Warehouse Location -->
             <div class="form-section">
-                <div class="form-section-title">Warehouse Location</div>
-                <div class="row">
-                    <div class="col-lg-4 col-sm-6 col-12">
-                        <div class="form-group">
-                            <label>Storage Location <span class="required-field">*</span></label>
-                            <select name="storage_location" id="storage_location_select" class="form-control" required>
-                                <option value="">Select Location</option>
-                            </select>
-                        </div>
-                    </div>
+                <div class="form-section-title">Warehouse Location(s)</div>
+                <div id="locationRows">
+                    <?php foreach ($existingLocations as $loc): ?>
+                        <div class="row location-row align-items-end mb-2">
+                            <div class="col-lg-4 col-sm-6 col-12">
+                                <div class="form-group">
+                                    <label>Storage Location <span class="required-field">*</span></label>
+                                    <select name="locations[]" class="form-control location-select" data-selected="<?= htmlspecialchars($loc['code']) ?>">
+                                        <option value="">Select Location</option>
+                                    </select>
+                                </div>
+                            </div>
 
-                    <div class="col-lg-4 col-sm-6 col-12">
-                        <div class="form-group">
-                            <label>Zone/Area</label>
-                            <input type="text" name="zone" class="form-control" placeholder="e.g., Steel Yard East" value="<?= htmlspecialchars($product['zone'] ?? '') ?>">
+                            <div class="col-lg-3 col-sm-6 col-12">
+                                <div class="form-group">
+                                    <label>Quantity at Location</label>
+                                    <input type="number" min="0" name="location_qty[]" class="form-control" placeholder="e.g., 50" value="<?= htmlspecialchars((string)$loc['qty']) ?>">
+                                </div>
+                            </div>
+
+                            <div class="col-lg-3 col-sm-6 col-12">
+                                <div class="form-group">
+                                    <label>Zone/Area</label>
+                                    <input type="text" name="location_zone[]" class="form-control" placeholder="e.g., Steel Yard East" value="<?= htmlspecialchars($loc['zone']) ?>">
+                                </div>
+                            </div>
+
+                            <div class="col-lg-2 col-sm-6 col-12">
+                                <div class="form-group">
+                                    <button type="button" class="btn btn-outline-danger btn-remove-location" style="display:none;" title="Remove Location">
+                                        <i class="fas fa-trash-alt"></i>
+                                    </button>
+                                </div>
+                            </div>
                         </div>
-                    </div>
+                    <?php endforeach; ?>
                 </div>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="addLocationRow">
+                    <i class="fas fa-plus me-1"></i> Add Another Location
+                </button>
             </div>
 
             <!-- Product Images -->
@@ -397,7 +443,6 @@ $imageExists = !empty($existingImage) && file_exists(__DIR__ . '/../../../public
 let categoriesData = [];
 const currentCategoryId = <?= (int)($product['category_id'] ?? 0) ?>;
 const currentSubcategoryId = <?= (int)($product['subcategory_id'] ?? 0) ?>;
-const currentLocationCode = <?= json_encode($product['location_code'] ?? '') ?>;
 
 function escapeAttr(str) {
     return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -443,21 +488,38 @@ function populateSubcategoryOptions(categoryId, selectedSubcategoryId) {
     subcatSelect.trigger('change.select2');
 }
 
+let locationOptionsHtml = '<option value="">Select Location</option>';
+
 function loadLocationOptions() {
     $.getJSON('/api/get_locations.php', function(res) {
         if (res.status !== 'success') {
             return;
         }
-        const locSelect = $('#storage_location_select');
-        locSelect.empty().append('<option value="">Select Location</option>');
+        let html = '<option value="">Select Location</option>';
         (res.data || []).forEach(loc => {
             const label = (loc.row_name ? loc.row_name + ' - ' : '') + loc.location_code;
-            locSelect.append(`<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`);
+            html += `<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`;
         });
-        if (currentLocationCode) {
-            locSelect.val(currentLocationCode);
-        }
+        locationOptionsHtml = html;
+        $('.location-select').each(function() {
+            const selectedVal = $(this).data('selected') || '';
+            $(this).html(locationOptionsHtml).val(selectedVal);
+        });
     });
+}
+
+function updateRemoveLocationButtons() {
+    const $rows = $('#locationRows .location-row');
+    $rows.find('.btn-remove-location').toggle($rows.length > 1);
+}
+
+function addLocationRow() {
+    const $newRow = $('#locationRows .location-row').first().clone();
+    $newRow.find('.location-select').removeAttr('data-selected').html(locationOptionsHtml).val('');
+    $newRow.find('input[name="location_qty[]"]').val('');
+    $newRow.find('input[name="location_zone[]"]').val('');
+    $('#locationRows').append($newRow);
+    updateRemoveLocationButtons();
 }
 
 $(document).ready(function() {
@@ -469,6 +531,16 @@ $(document).ready(function() {
 
     loadCategoryOptions();
     loadLocationOptions();
+    updateRemoveLocationButtons();
+
+    $('#addLocationRow').on('click', addLocationRow);
+
+    $(document).on('click', '.btn-remove-location', function() {
+        if ($('#locationRows .location-row').length > 1) {
+            $(this).closest('.location-row').remove();
+            updateRemoveLocationButtons();
+        }
+    });
 
     // Load subcategories when the user changes category
     $('#category_select').on('change', function() {
@@ -483,6 +555,13 @@ $(document).ready(function() {
         const measurementMethod = $('input[name="measurement_method"]:checked').val();
         if (!measurementMethod) {
             alert('Please select a measurement method');
+            return false;
+        }
+
+        // Validate at least one warehouse location is selected
+        const hasLocation = $('.location-select').toArray().some(el => $(el).val());
+        if (!hasLocation) {
+            alert('Please select at least one warehouse location');
             return false;
         }
 
