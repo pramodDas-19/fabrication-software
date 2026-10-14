@@ -89,6 +89,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     </div>
 </div>
 
+<div id="categoryFeedback" aria-live="polite"></div>
+
 <div class="card">
     <div class="card-body">
         <div id="categoryTree">
@@ -229,11 +231,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     </div>
 </div>
 
-<script src="<?= $assets_path ?>js/jquery-3.6.0.min.js"></script>
-<script src="<?= $assets_path ?>js/bootstrap.bundle.min.js"></script>
-<script src="<?= $assets_path ?>js/feather.min.js"></script>
-<script src="<?= $assets_path ?>js/jquery.slimscroll.min.js"></script>
-<script src="<?= $assets_path ?>js/script.js"></script>
+<?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
 
 <script>
 $(document).ready(function() {
@@ -312,14 +310,14 @@ function openSubcategoryModal(categoryId, categoryName) {
     $('#subcategoryCategoryId').val(categoryId);
     $('#parentCategoryName').val(categoryName);
     $('#subcategoryForm')[0].reset();
-    $('#subcategoryModal').modal('show');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('subcategoryModal')).show();
 }
 
 function openEditCategoryModal(categoryId, categoryName, description) {
     $('#editCategoryId').val(categoryId);
     $('#editCategoryName').val(categoryName);
     $('#editCategoryDescription').val(description);
-    $('#editCategoryModal').modal('show');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editCategoryModal')).show();
 }
 
 function openEditSubcategoryModal(subcategoryId, subcategoryName, description, parentCategoryName) {
@@ -327,7 +325,7 @@ function openEditSubcategoryModal(subcategoryId, subcategoryName, description, p
     $('#editSubcategoryName').val(subcategoryName);
     $('#editSubcategoryDescription').val(description);
     $('#editParentCategoryName').val(parentCategoryName);
-    $('#editSubcategoryModal').modal('show');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editSubcategoryModal')).show();
 }
 
 function saveCategory() {
@@ -337,9 +335,13 @@ function saveCategory() {
     const formData = $('#categoryForm').serialize();
     $.post('/api/save_category.php', formData, function(res) {
         if (res.status === 'success') {
-            $('#categoryModal').modal('hide');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('categoryModal')).hide();
             $('#categoryForm')[0].reset();
             loadCategories();
+            const feedback = $('<div class="alert alert-success alert-dismissible fade show" role="alert"></div>')
+                .text(res.message || 'Category added successfully.');
+            feedback.append('<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>');
+            $('#categoryFeedback').empty().append(feedback);
         } else {
             alert('Error: ' + res.message);
         }
@@ -355,7 +357,7 @@ function saveSubcategory() {
     const formData = $('#subcategoryForm').serialize();
     $.post('/api/save_subcategory.php', formData, function(res) {
         if (res.status === 'success') {
-            $('#subcategoryModal').modal('hide');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('subcategoryModal')).hide();
             loadCategories();
         } else {
             alert('Error: ' + res.message);
@@ -372,7 +374,7 @@ function updateCategory() {
     const formData = $('#editCategoryForm').serialize();
     $.post('/api/update_category.php', formData, function(res) {
         if (res.status === 'success') {
-            $('#editCategoryModal').modal('hide');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('editCategoryModal')).hide();
             loadCategories();
         } else {
             alert('Error: ' + res.message);
@@ -389,7 +391,7 @@ function updateSubcategory() {
     const formData = $('#editSubcategoryForm').serialize();
     $.post('/api/update_subcategory.php', formData, function(res) {
         if (res.status === 'success') {
-            $('#editSubcategoryModal').modal('hide');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('editSubcategoryModal')).hide();
             loadCategories();
         } else {
             alert('Error: ' + res.message);
@@ -429,7 +431,5 @@ function deleteSubcategory(subcategoryId) {
     });
 }
 </script>
-
-<?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
 </body>
 </html>
