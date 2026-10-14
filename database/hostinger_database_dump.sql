@@ -1,7 +1,7 @@
 -- =========================================================
 -- Hostinger MySQL Database Dump
 -- Project: Fabrication & Inventory Management Software
--- Generated: 2026-10-14 16:18:49
+-- Generated: 2026-10-14 17:58:21
 -- Compatible with: MySQL 5.7+, MySQL 8.0+, MariaDB (Hostinger / phpMyAdmin)
 -- =========================================================
 

@@ -1,6 +1,16 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
 include '../src/config/db.php';
 header('Content-Type: application/json');
+
+if (!isset($_SESSION['user']['role']) || !in_array($_SESSION['user']['role'], ['admin', 'sales'], true)) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Unauthorized: Only admin or sales can add customers.']);
+    exit;
+}
 
 // Sanitize inputs
 $name = $conn->real_escape_string($_POST['name'] ?? '');

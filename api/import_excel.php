@@ -1,4 +1,13 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+if (!isset($_SESSION['user']['role']) || $_SESSION['user']['role'] !== 'admin') {
+    http_response_code(403);
+    die('Unauthorized: Only administrators can import excel files.');
+}
+
 require '../vendor/autoload.php';
 include '../src/config/db.php'; // Your DB connection
 

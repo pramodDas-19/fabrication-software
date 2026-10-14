@@ -29,7 +29,17 @@ if (isset($_POST['import'])) {
 ?>
 
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
 include '../src/config/db.php';
+
+if (!isset($_SESSION['user']['role']) || $_SESSION['user']['role'] !== 'admin') {
+    http_response_code(403);
+    die('Unauthorized: Only administrators can import excel files.');
+}
+
 require '../vendor/autoload.php'; // Composer autoload for PhpSpreadsheet
 
 use PhpOffice\PhpSpreadsheet\IOFactory;

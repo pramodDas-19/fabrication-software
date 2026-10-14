@@ -1,4 +1,13 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+if (!isset($_SESSION['user'])) {
+    http_response_code(401);
+    exit('Unauthorized');
+}
+
 if (file_exists('../src/config/db.php')) {
     include '../src/config/db.php';
 } else {

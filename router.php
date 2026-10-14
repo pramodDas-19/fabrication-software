@@ -40,6 +40,16 @@ if ($uri === '/logout.php') {
 
 // 2. Direct PHP/static file check in root directory (e.g. /src/views/inventory/inventory.php)
 $targetRootFile = $rootDir . str_replace('/', DIRECTORY_SEPARATOR, $uri);
+
+// Block direct downloading of sensitive files (.db, .sqlite, .sql, .env, etc.)
+$blockedExtensions = ['db', 'sqlite', 'sqlite3', 'sql', 'env', 'git', 'md'];
+$ext = strtolower(pathinfo($targetRootFile, PATHINFO_EXTENSION));
+if (in_array($ext, $blockedExtensions, true) || basename($targetRootFile) === 'mysql_credentials.php') {
+    http_response_code(403);
+    echo "403 Forbidden: Access denied to protected file.";
+    exit;
+}
+
 if ($uri !== '/' && file_exists($targetRootFile) && is_file($targetRootFile)) {
     if (pathinfo($targetRootFile, PATHINFO_EXTENSION) === 'php') {
         require $targetRootFile;

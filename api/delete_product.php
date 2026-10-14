@@ -1,5 +1,15 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
 include __DIR__ . '/../src/config/db.php';
+
+if (!isset($_SESSION['user']['role']) || $_SESSION['user']['role'] !== 'admin') {
+    http_response_code(403);
+    echo "<script>alert('Unauthorized: Only administrators can delete products.'); window.history.back();</script>";
+    exit;
+}
 
 $redirectTo = $_SERVER['HTTP_REFERER'] ?? '/src/views/products/productlist.php';
 $redirectToJs = json_encode($redirectTo);

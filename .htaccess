@@ -4,7 +4,7 @@
 # not at /public.
 
 # Block direct access to sensitive files
-<FilesMatch "\.(db|sqlite)$">
+<FilesMatch "\.(db|sqlite|sqlite3|sql|log|md|env|json|bak)$">
     Require all denied
 </FilesMatch>
 
