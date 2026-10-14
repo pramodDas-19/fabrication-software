@@ -26,21 +26,24 @@ if ($product_id > 0) {
 
 function calcModeLabel($mode) {
     $map = [
-        'per_piece' => 'Per Piece',
-        'per_meter' => 'Per Running Meter',
-        'per_foot' => 'Per Running Feet'
+        'weight_x_cost' => 'Weight × Cost (Per Kg)',
+        'per_piece'     => 'Per Piece',
+        'per_bundle'    => 'Per Bundle / Roll',
+        'per_meter'     => 'Per Running Meter',
+        'per_foot'      => 'Per Running Feet'
     ];
     if ($mode === null || $mode === '') return 'Not specified';
-    return $map[$mode] ?? $mode;
+    return $map[$mode] ?? ucwords(str_replace('_', ' ', $mode));
 }
 
 function priceUnitLabel($unit) {
     $map = [
-        'per_piece' => 'Piece',
-        'per_kg' => 'Kg',
-        'per_meter' => 'Meter',
-        'per_foot' => 'Foot',
-        'per_ton' => 'Ton'
+        'per_kg'     => 'Kg',
+        'per_piece'  => 'Piece',
+        'per_bundle' => 'Bundle',
+        'per_meter'  => 'Meter',
+        'per_foot'   => 'Foot',
+        'per_ton'    => 'Ton'
     ];
     if ($unit === null || $unit === '') return 'unit';
     return $map[$unit] ?? $unit;

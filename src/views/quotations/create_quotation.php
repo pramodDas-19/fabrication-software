@@ -14,7 +14,7 @@ $selected_customer = $_GET['new_customer'] ?? '';
 
 // Pre-fetch all products for dropdown
 $products_res = $conn->query("
-    SELECT p.product_id, p.product_name, p.brand_name, p.standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, c.category_name
+    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, c.category_name
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
     ORDER BY p.product_name ASC
@@ -350,6 +350,7 @@ if ($products_res) {
                                                 <option value="<?= $p['product_id'] ?>"
                                                         data-rate="<?= (float)$p['rate'] ?>"
                                                         data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
+                                                        data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
                                                         data-stock="<?= (float)$p['stock'] ?>"
                                                         data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
                                                         data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
@@ -549,11 +550,14 @@ $(document).on('change', '.product_select', function () {
 
     const rate = parseFloat(selectedOption.data('rate')) || 0;
     const mode = selectedOption.data('mode') || 'per_piece';
+    const weight = parseFloat(String(selectedOption.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
     const stock = parseFloat(selectedOption.data('stock')) || 0;
     const loc = selectedOption.data('loc') || 'Unassigned';
 
     const modeLabels = {
+        'weight_x_cost': 'Weight × Rate',
         'per_piece': 'Per Piece',
+        'per_bundle': 'Per Bundle',
         'per_meter': 'Per Meter',
         'per_foot': 'Per Foot'
     };
@@ -563,6 +567,8 @@ $(document).on('change', '.product_select', function () {
     row.find('.calc_mode').val(modeText);
     row.find('.stock_display').val(stock);
     row.data('stock', stock);
+    row.data('mode', mode);
+    row.data('weight', weight);
 
     // Update Stock & Yard Chips
     const stockChip = row.find('.stock-chip-display');
@@ -573,7 +579,11 @@ $(document).on('change', '.product_select', function () {
         stockChip.removeClass('low');
     }
 
-    row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: ' + loc);
+    let yardText = '<i class="fas fa-map-marker-alt"></i> Yard: ' + loc;
+    if (weight > 0) {
+        yardText += ' &middot; ' + weight + ' kg/pc';
+    }
+    row.find('.location-chip').html(yardText);
 
     const adj = parseFloat(row.find('.adjustment').val()) || 0;
     row.find('.final_price').val((rate + adj).toFixed(2));
@@ -600,8 +610,13 @@ function recalcRow(row) {
     const finalPrice = parseFloat(row.find('.final_price').val()) || 0;
     const qty = parseFloat(row.find('.qty').val()) || 0;
     const stock = parseFloat(row.data('stock')) || 0;
+    const mode = row.data('mode') || 'per_piece';
+    const weight = parseFloat(String(row.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
 
-    const subtotal = finalPrice * qty;
+    let subtotal = finalPrice * qty;
+    if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
+        subtotal = finalPrice * qty * weight;
+    }
     row.find('.subtotal').val(subtotal.toFixed(2));
 
     if (qty > stock && row.find('.product_select').val()) {

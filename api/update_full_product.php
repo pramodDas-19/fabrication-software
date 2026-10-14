@@ -47,6 +47,29 @@ $description   = trim($conn->real_escape_string($_POST['description'] ?? ''));
 $orderingInstructions = trim($conn->real_escape_string($_POST['ordering_instructions'] ?? ''));
 $deliveryInstructions = trim($conn->real_escape_string($_POST['delivery_instructions'] ?? ''));
 
+// Price handling: Base price / Rate is the primary figure; Selling price defaults to Base price if left blank
+if ($basePrice <= 0 && $sellingPrice > 0) {
+    $basePrice = $sellingPrice;
+}
+if ($sellingPrice <= 0 && $basePrice > 0) {
+    $sellingPrice = $basePrice;
+}
+
+// Default price unit based on measurement method if not set
+if ($priceUnit === '') {
+    if ($measurementMethod === 'weight_x_cost') {
+        $priceUnit = 'per_kg';
+    } elseif ($measurementMethod === 'per_bundle') {
+        $priceUnit = 'per_bundle';
+    } elseif ($measurementMethod === 'per_meter') {
+        $priceUnit = 'per_meter';
+    } elseif ($measurementMethod === 'per_foot') {
+        $priceUnit = 'per_foot';
+    } else {
+        $priceUnit = 'per_piece';
+    }
+}
+
 // Warehouse locations: parallel arrays of location code / quantity / zone, one entry per row in the form
 $rawLocations = $_POST['locations'] ?? [];
 $rawQtys      = $_POST['location_qty'] ?? [];
@@ -72,8 +95,8 @@ foreach ($rawLocations as $i => $locCode) {
     $newLocationMap[$locCode] = ($newLocationMap[$locCode] ?? 0) + $qty;
 }
 
-if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0 || $primaryLocation === null) {
-    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, Selling Price and at least one Storage Location are required.']);
+if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0) {
+    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, and Price/Rate are required.']);
     exit;
 }
 
@@ -85,7 +108,7 @@ foreach (array_keys($newLocationMap) as $locCode) {
     }
 }
 
-$storageLocation = $primaryLocation;
+$storageLocation = $primaryLocation !== null ? $primaryLocation : 'UNASSIGNED';
 $zone = $primaryZone;
 $totalQuantity = array_sum($newLocationMap);
 

@@ -445,6 +445,7 @@ class SQLiteDB extends mysqli {
             $cols = $this->pdo->query("PRAGMA table_info(products)")->fetchAll(PDO::FETCH_ASSOC);
             $existingCols = array_column($cols, 'name');
             $extraCols = [
+                'size' => 'TEXT',
                 'subcategory_id' => 'INTEGER',
                 'quality_grade' => 'TEXT',
                 'standard_size' => 'TEXT',

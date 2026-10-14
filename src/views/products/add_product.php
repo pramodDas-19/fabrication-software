@@ -132,8 +132,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Sub-Category <span class="required-field">*</span></label>
-                            <select name="subcategory_id" id="subcategory_select" class="form-control select2" required>
+                            <label>Sub-Category (Optional)</label>
+                            <select name="subcategory_id" id="subcategory_select" class="form-control select2">
                                 <option value="">Select Sub-Category</option>
                             </select>
                         </div>
@@ -164,26 +164,40 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
             <!-- Measurement Method -->
             <div class="form-section">
-                <div class="form-section-title">Measurement Method</div>
+                <div class="form-section-title">Measurement Method <span class="required-field">*</span></div>
                 <div class="row">
                     <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="measurement-method-card" onclick="selectMeasurementMethod('weight_x_cost', this)">
+                            <div class="measurement-method-title">⚖️ Weight × Rate (Per Kg)</div>
+                            <div class="measurement-method-desc">Steel items: Tubes, Pipes, Flats, Angles, Beams, Channels, Plates</div>
+                            <input type="radio" name="measurement_method" value="weight_x_cost" style="display: none;">
+                        </div>
+                    </div>
+                    <div class="col-lg-4 col-sm-6 col-12">
                         <div class="measurement-method-card" onclick="selectMeasurementMethod('per_piece', this)">
-                            <div class="measurement-method-title">Per Piece</div>
-                            <div class="measurement-method-desc">Individual units (nuts, bolts, sheets)</div>
+                            <div class="measurement-method-title">📦 Per Piece</div>
+                            <div class="measurement-method-desc">Individual units (fasteners, fittings, sheets, planks)</div>
                             <input type="radio" name="measurement_method" value="per_piece" style="display: none;">
                         </div>
                     </div>
                     <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="measurement-method-card" onclick="selectMeasurementMethod('per_bundle', this)">
+                            <div class="measurement-method-title">🌀 Per Bundle / Roll</div>
+                            <div class="measurement-method-desc">Fixed bundles: Chainlink fencing, welded mesh rolls, multiwall rolls</div>
+                            <input type="radio" name="measurement_method" value="per_bundle" style="display: none;">
+                        </div>
+                    </div>
+                    <div class="col-lg-6 col-sm-6 col-12">
                         <div class="measurement-method-card" onclick="selectMeasurementMethod('per_meter', this)">
-                            <div class="measurement-method-title">Per Running Meter</div>
-                            <div class="measurement-method-desc">Length-based (pipes, channels, angles)</div>
+                            <div class="measurement-method-title">📏 Per Running Meter</div>
+                            <div class="measurement-method-desc">Length-based cuts (polycarbonate rolls, red rolls, mesh)</div>
                             <input type="radio" name="measurement_method" value="per_meter" style="display: none;">
                         </div>
                     </div>
-                    <div class="col-lg-4 col-sm-6 col-12">
+                    <div class="col-lg-6 col-sm-6 col-12">
                         <div class="measurement-method-card" onclick="selectMeasurementMethod('per_foot', this)">
-                            <div class="measurement-method-title">Per Running Feet</div>
-                            <div class="measurement-method-desc">Custom length materials</div>
+                            <div class="measurement-method-title">📐 Per Running Feet</div>
+                            <div class="measurement-method-desc">Custom length materials (roofing sheets 8ft to 22ft)</div>
                             <input type="radio" name="measurement_method" value="per_foot" style="display: none;">
                         </div>
                     </div>
@@ -197,35 +211,35 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Product Size <span class="required-field">*</span></label>
-                            <input type="text" name="size" class="form-control" required placeholder="e.g., 100x50mm, 6.0 Meters">
+                            <input type="text" name="size" class="form-control" required placeholder="e.g., 20x20x1.40mm, 100x50mm, 8x4ft">
                         </div>
                     </div>
 
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Standard Size</label>
-                            <input type="text" name="standard_size" class="form-control" placeholder="e.g., 6.0 Meters, 18 Feet">
+                            <label>Standard Size / Length</label>
+                            <input type="text" name="standard_size" class="form-control" placeholder="e.g., 20 Feet, 18 Feet, 6.0 Meters, 15m Roll">
                         </div>
                     </div>
 
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Weight per Piece (kg)</label>
-                            <input type="number" step="0.01" name="weight_per_piece" class="form-control" placeholder="e.g., 57.0">
+                            <label>Weight per Piece / Unit (kg)</label>
+                            <input type="number" step="0.001" name="weight_per_piece" id="weight_per_piece" class="form-control" placeholder="e.g., 5.0">
                         </div>
                     </div>
 
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Specifications</label>
-                            <textarea name="specifications" class="form-control" rows="2" placeholder="e.g., IS 2062 Grade E250, ASTM standards"></textarea>
+                            <textarea name="specifications" class="form-control" rows="2" placeholder="e.g., IS 2062 Grade E250, 1.40mm wall thickness"></textarea>
                         </div>
                     </div>
 
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Colour</label>
-                            <input type="text" name="colour" class="form-control" placeholder="e.g., Galvanized, Black, Red">
+                            <input type="text" name="colour" class="form-control" placeholder="e.g., Galvanized, Mill Finish, Blue, White">
                         </div>
                     </div>
                 </div>
@@ -233,32 +247,39 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
             <!-- Pricing -->
             <div class="form-section">
-                <div class="form-section-title">Pricing</div>
+                <div class="form-section-title">Pricing & Unit Rate</div>
                 <div class="row">
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Base Price <span class="required-field">*</span></label>
-                            <input type="number" step="0.01" name="base_price" class="form-control" required placeholder="₹">
+                            <label>Base Rate / Cost (₹) <span class="required-field">*</span></label>
+                            <input type="number" step="0.01" name="base_price" id="base_price" class="form-control" required placeholder="₹ Rate (e.g. 86.00)">
                         </div>
                     </div>
 
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Selling Price <span class="required-field">*</span></label>
-                            <input type="number" step="0.01" name="selling_price" class="form-control" required placeholder="₹">
+                            <label>Selling Price (₹) <small class="text-muted">(Optional - defaults to Base Rate)</small></label>
+                            <input type="number" step="0.01" name="selling_price" id="selling_price" class="form-control" placeholder="Optional (defaults to Base Rate)">
                         </div>
                     </div>
 
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Price Unit</label>
-                            <select name="price_unit" class="form-control">
+                            <select name="price_unit" id="price_unit_select" class="form-control">
+                                <option value="per_kg">Per Kg (Weight-based)</option>
                                 <option value="per_piece">Per Piece</option>
-                                <option value="per_kg">Per Kg</option>
-                                <option value="per_meter">Per Meter</option>
-                                <option value="per_foot">Per Foot</option>
-                                <option value="per_ton">Per Ton</option>
+                                <option value="per_bundle">Per Bundle / Roll</option>
+                                <option value="per_meter">Per Running Meter</option>
+                                <option value="per_foot">Per Running Foot</option>
+                                <option value="per_ton">Per Metric Ton</option>
                             </select>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div id="weightCostPreview" class="alert alert-info py-2 px-3 mt-2" style="display:none; font-size: 13px;">
+                            <i class="fas fa-calculator me-1"></i> <strong>Calculated Estimated Piece Price:</strong> <span id="previewCalculatedPrice" class="text-primary fw-bold">₹0.00</span> (<span id="previewFormula"></span>)
                         </div>
                     </div>
                 </div>
@@ -293,12 +314,12 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
             <!-- Warehouse Location -->
             <div class="form-section">
-                <div class="form-section-title">Warehouse Location(s)</div>
+                <div class="form-section-title">Warehouse Location(s) <small class="text-muted">(Optional)</small></div>
                 <div id="locationRows">
                     <div class="row location-row align-items-end mb-2">
                         <div class="col-lg-4 col-sm-6 col-12">
                             <div class="form-group">
-                                <label>Storage Location <span class="required-field">*</span></label>
+                                <label>Storage Location</label>
                                 <select name="locations[]" class="form-control location-select">
                                     <option value="">Select Location</option>
                                 </select>
@@ -477,15 +498,15 @@ $(document).ready(function() {
         // Validate measurement method selection
         const measurementMethod = $('input[name="measurement_method"]:checked').val();
         if (!measurementMethod) {
-            alert('Please select a measurement method');
+            alert('Please select a measurement method (e.g. Weight × Rate, Per Piece, etc.)');
             return false;
         }
 
-        // Validate at least one warehouse location is selected
-        const hasLocation = $('.location-select').toArray().some(el => $(el).val());
-        if (!hasLocation) {
-            alert('Please select at least one warehouse location');
-            return false;
+        // Auto-fill selling price if left empty
+        const basePriceVal = parseFloat($('#base_price').val()) || 0;
+        let sellingPriceInput = $('#selling_price');
+        if (!sellingPriceInput.val() || parseFloat(sellingPriceInput.val()) <= 0) {
+            sellingPriceInput.val(basePriceVal);
         }
 
         const formData = new FormData(this);
@@ -511,7 +532,24 @@ $(document).ready(function() {
             submitBtn.prop('disabled', false);
         });
     });
+
+    $('#weight_per_piece, #base_price').on('input', updateWeightCostPreview);
 });
+
+function updateWeightCostPreview() {
+    const method = $('input[name="measurement_method"]:checked').val();
+    const wt = parseFloat($('#weight_per_piece').val()) || 0;
+    const rate = parseFloat($('#base_price').val()) || 0;
+
+    if (method === 'weight_x_cost' && wt > 0 && rate > 0) {
+        const pieceCost = (wt * rate).toFixed(2);
+        $('#previewCalculatedPrice').text('₹' + pieceCost);
+        $('#previewFormula').text(wt + ' kg × ₹' + rate.toFixed(2) + '/kg');
+        $('#weightCostPreview').slideDown(150);
+    } else {
+        $('#weightCostPreview').slideUp(150);
+    }
+}
 
 function selectMeasurementMethod(method, element) {
     // Remove selected class from all cards
@@ -522,6 +560,20 @@ function selectMeasurementMethod(method, element) {
     
     // Check the radio button
     $(element).find('input[type="radio"]').prop('checked', true);
+
+    // Auto-sync price unit dropdown
+    const unitMap = {
+        'weight_x_cost': 'per_kg',
+        'per_bundle': 'per_bundle',
+        'per_meter': 'per_meter',
+        'per_foot': 'per_foot',
+        'per_piece': 'per_piece'
+    };
+    if (unitMap[method]) {
+        $('#price_unit_select').val(unitMap[method]);
+    }
+
+    updateWeightCostPreview();
 }
 
 function previewImage(input) {

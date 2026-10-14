@@ -883,12 +883,27 @@ document.addEventListener('DOMContentLoaded', function() {
             weightInput.value = (qty * perUnitWeight).toFixed(2);
         }
         if (!costInput.dataset.userEdited) {
-            costInput.value = (qty * perUnitRate).toFixed(2);
+            const isWeightBased = (prod.mode === 'weight_x_cost' || prod.mode === 'Weight x Cost');
+            if (isWeightBased && perUnitWeight > 0) {
+                const totalWt = parseFloat(weightInput.value) || (qty * perUnitWeight);
+                costInput.value = (totalWt * perUnitRate).toFixed(2);
+            } else {
+                costInput.value = (qty * perUnitRate).toFixed(2);
+            }
         }
     });
 
     document.getElementById('lineWeight').addEventListener('input', function() {
         this.dataset.userEdited = '1';
+        const prod = lineProductsMap[document.getElementById('lineProduct').value];
+        if (!prod) return;
+        const costInput = document.getElementById('lineCost');
+        const isWeightBased = (prod.mode === 'weight_x_cost' || prod.mode === 'Weight x Cost');
+        if (!costInput.dataset.userEdited && isWeightBased) {
+            const totalWt = parseFloat(this.value) || 0;
+            const perUnitRate = parseFloat(prod.rate) || 0;
+            costInput.value = (totalWt * perUnitRate).toFixed(2);
+        }
     });
 
     document.getElementById('lineCost').addEventListener('input', function() {
