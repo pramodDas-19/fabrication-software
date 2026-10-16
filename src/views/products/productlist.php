@@ -315,11 +315,28 @@ unset($p);
         text-transform: uppercase;
         letter-spacing: .4px;
         padding: 10px 16px;
-        border-radius: 10px 10px 0 0;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+    }
+    .subcategory-block {
+        margin: 12px 0 0 12px;
+    }
+    .subcategory-section-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-bottom: none;
+        border-radius: 8px 8px 0 0;
+        color: #334155;
+        font-size: 13px;
+        font-weight: 700;
     }
     .category-block .table-responsive {
         border: 1px solid #e2e8f0;
-        border-top: none;
         border-radius: 0 0 10px 10px;
         overflow-x: auto;
         max-width: 100%;
@@ -555,20 +572,36 @@ unset($p);
         <?php foreach ($productsByCategory as $catName => $catProducts): ?>
             <div class="category-block" data-category-name="<?= strtolower(htmlspecialchars($catName)) ?>">
                 <div class="category-section-title">
-                    <i class="fas fa-folder-open me-1"></i> <?= htmlspecialchars($catName) ?>
+                    <label class="checkboxs me-2">
+                        <input type="checkbox" class="select-all-group" aria-label="Select all products in <?= htmlspecialchars($catName) ?>">
+                        <span class="checkmarks"></span>
+                    </label>
+                    <i class="fas fa-folder-open me-1" aria-hidden="true"></i> <?= htmlspecialchars($catName) ?>
                 </div>
+                <?php
+                $productsBySubcategory = [];
+                foreach ($catProducts as $categoryProduct) {
+                    $subcategoryName = $categoryProduct['subcategory_name'] ?: 'Uncategorized';
+                    $productsBySubcategory[$subcategoryName][] = $categoryProduct;
+                }
+                ?>
+                <?php foreach ($productsBySubcategory as $subcategoryName => $subcategoryProducts): ?>
+                <div class="subcategory-block">
+                    <div class="subcategory-section-title">
+                        <label class="checkboxs">
+                            <input type="checkbox" class="select-all-subcategory" aria-label="Select all products in <?= htmlspecialchars($subcategoryName) ?>">
+                            <span class="checkmarks"></span>
+                        </label>
+                        <i class="fas fa-folder me-1" aria-hidden="true"></i>
+                        <span><?= htmlspecialchars($subcategoryName) ?></span>
+                        <span class="text-muted fw-normal">(<?= count($subcategoryProducts) ?>)</span>
+                    </div>
                 <div class="table-responsive">
                     <table class="table product-list-table">
                         <thead>
                             <tr>
-                                <th style="width: 36px;">
-                                    <label class="checkboxs">
-                                        <input type="checkbox" class="select-all-group" aria-label="Select all products in <?= htmlspecialchars($catName) ?>">
-                                        <span class="checkmarks"></span>
-                                    </label>
-                                </th>
+                                <th style="width: 36px;"></th>
                                 <th>Product Name</th>
-                                <th>Subcategory</th>
                                 <th>Mode</th>
                                 <th>Brand</th>
                                 <th>Location</th>
@@ -579,7 +612,7 @@ unset($p);
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($catProducts as $row):
+                            <?php foreach ($subcategoryProducts as $row):
                                 $modeMap = [
                                     'per_piece' => 'Per Piece',
                                     'per_meter' => 'Per Meter',
@@ -610,7 +643,6 @@ unset($p);
                                             <?= htmlspecialchars($row['product_name']) ?>
                                         </a>
                                     </td>
-                                    <td><?= htmlspecialchars($row['subcategory_name'] ?: '-') ?></td>
                                     <td><?= htmlspecialchars($calcMode) ?></td>
                                     <td><?= htmlspecialchars($row['brand_name'] ?: 'Standard') ?></td>
                                     <td>
@@ -649,6 +681,8 @@ unset($p);
                         </tbody>
                     </table>
                 </div>
+                </div>
+                <?php endforeach; ?>
             </div>
         <?php endforeach; ?>
     </div>
@@ -747,6 +781,11 @@ $('#catalogSearch, #categoryFilter, #modeFilter, #stockFilter').on('input change
         }
     });
 
+    $('.subcategory-block').each(function() {
+        const hasVisibleProducts = $(this).find('tbody tr[data-name]:visible').length > 0;
+        $(this).toggle(hasVisibleProducts);
+    });
+
     // Hide/show entire category block based on whether any of its product rows are visible
     $('.category-block').each(function() {
         const hasVisible = $(this).find('tbody tr:visible').length > 0;
@@ -761,6 +800,7 @@ function resetCatalogFilters() {
     $('#stockFilter').val('');
     $('#productCardGrid .prod-card').show();
     $('.category-block').show();
+    $('.subcategory-block').show();
     $('.product-list-table tbody tr').show();
 }
 
@@ -779,13 +819,23 @@ $(function() {
         bulkPriceButton.prop('disabled', checkedCount === 0);
 
         $('.select-all-group').each(function () {
-            const $checkboxes = $(this).closest('table').find('.product-checkbox');
+            const $checkboxes = $(this).closest('.category-block').find('.product-checkbox');
+            $(this).prop('checked', $checkboxes.length > 0 && $checkboxes.filter(':checked').length === $checkboxes.length);
+        });
+
+        $('.select-all-subcategory').each(function () {
+            const $checkboxes = $(this).closest('.subcategory-block').find('.product-checkbox');
             $(this).prop('checked', $checkboxes.length > 0 && $checkboxes.filter(':checked').length === $checkboxes.length);
         });
     }
 
     $(document).on('change', '.select-all-group', function () {
-        $(this).closest('table').find('.product-checkbox').prop('checked', this.checked);
+        $(this).closest('.category-block').find('.product-checkbox').prop('checked', this.checked);
+        updateBulkDeleteState();
+    });
+
+    $(document).on('change', '.select-all-subcategory', function () {
+        $(this).closest('.subcategory-block').find('.product-checkbox').prop('checked', this.checked);
         updateBulkDeleteState();
     });
 
