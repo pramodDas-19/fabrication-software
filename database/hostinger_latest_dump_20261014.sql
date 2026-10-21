@@ -935,6 +935,7 @@ CREATE TABLE IF NOT EXISTS `quotations` (
   `followup_date` DATE DEFAULT NULL,
   `method` VARCHAR(100) DEFAULT NULL,
   `notes` TEXT DEFAULT NULL,
+  `created_by` INT DEFAULT NULL,
   `status` VARCHAR(50) DEFAULT 'pending',
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
