@@ -44,6 +44,7 @@ if (!isset($assets_path)) {
 
 <link rel="stylesheet" href="<?= $assets_path ?>plugins/fontawesome/css/fontawesome.min.css">
 <link rel="stylesheet" href="<?= $assets_path ?>plugins/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="<?= $assets_path ?>plugins/icons/feather/feather.css">
 
 <link rel="stylesheet" href="<?= $assets_path ?>css/style.css">
 <style>

@@ -560,7 +560,7 @@ unset($inv);
     <div class="col-xl-3 col-sm-6 col-12">
       <div class="kpi-card">
         <div class="kpi-icon orange">
-          <i class="feather-file-text"></i>
+          <i class="fas fa-file-invoice"></i>
         </div>
         <div>
           <div class="kpi-title">Total Invoices</div>
@@ -571,7 +571,7 @@ unset($inv);
     <div class="col-xl-3 col-sm-6 col-12">
       <div class="kpi-card">
         <div class="kpi-icon green">
-          <i class="feather-dollar-sign"></i>
+          <i class="fas fa-rupee-sign"></i>
         </div>
         <div>
           <div class="kpi-title">Total Purchases</div>
@@ -582,7 +582,7 @@ unset($inv);
     <div class="col-xl-3 col-sm-6 col-12">
       <div class="kpi-card">
         <div class="kpi-icon blue">
-          <i class="feather-package"></i>
+          <i class="fas fa-boxes"></i>
         </div>
         <div>
           <div class="kpi-title">Total Units In</div>
@@ -593,7 +593,7 @@ unset($inv);
     <div class="col-xl-3 col-sm-6 col-12">
       <div class="kpi-card">
         <div class="kpi-icon purple">
-          <i class="feather-layers"></i>
+          <i class="fas fa-weight-hanging"></i>
         </div>
         <div>
           <div class="kpi-title">Total Weight</div>
@@ -606,18 +606,18 @@ unset($inv);
   <!-- Search & View Switcher Bar -->
   <div class="filter-bar d-flex align-items-center justify-content-between flex-wrap gap-3">
     <div class="search-box-custom">
-      <i class="feather-search search-icon"></i>
+      <i class="fas fa-search search-icon"></i>
       <input type="text" id="invoiceSearchInput" placeholder="Search by Invoice No, Supplier, Product, Vehicle...">
     </div>
     <div class="d-flex align-items-center gap-2">
       <button type="button" class="view-toggle-btn active" id="btnViewCards" onclick="switchView('cards')">
-        <i class="feather-grid"></i> Card View
+        <i class="fas fa-th-large me-1"></i> Card View
       </button>
       <button type="button" class="view-toggle-btn" id="btnViewTable" onclick="switchView('table')">
-        <i class="feather-list"></i> Table View
+        <i class="fas fa-table me-1"></i> Table View
       </button>
       <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()" title="Print List" style="padding: 8px 12px; border-radius: 8px;">
-        <i class="feather-printer"></i>
+        <i class="fas fa-print"></i>
       </button>
     </div>
   </div>
@@ -662,7 +662,7 @@ unset($inv);
                 <?= htmlspecialchars($inv['party_name']) ?>
               </div>
               <div class="party-date">
-                <i class="feather-calendar" style="font-size: 11px;"></i> <?= $formattedDate ?>
+                <i class="far fa-calendar-alt" style="font-size: 11px;"></i> <?= $formattedDate ?>
               </div>
             </div>
           </div>
@@ -682,11 +682,11 @@ unset($inv);
           <!-- Logistics details -->
           <div class="logistics-pills">
             <span class="logistics-pill" title="Vehicle No">
-              <i class="feather-truck" style="font-size: 11px; color:#F97316;"></i>
+              <i class="fas fa-truck" style="font-size: 11px; color:#F97316;"></i>
               <?= htmlspecialchars($inv['vehicle_no'] !== '-' ? $inv['vehicle_no'] : 'No Vehicle') ?>
             </span>
             <span class="logistics-pill" title="Driver Name">
-              <i class="feather-user" style="font-size: 11px; color:#3B82F6;"></i>
+              <i class="fas fa-user" style="font-size: 11px; color:#3B82F6;"></i>
               <?= htmlspecialchars($inv['driver_name'] !== '-' ? $inv['driver_name'] : 'No Driver') ?>
             </span>
           </div>
@@ -724,24 +724,24 @@ unset($inv);
           <div class="action-btn-group">
             <!-- View Button -->
             <button type="button" class="btn-action-custom btn-view-card" onclick="openInvoiceModal(<?= $inv['id'] ?>)" title="View Invoice Breakdown">
-              <i class="feather-eye"></i> View
+              <i class="fas fa-eye"></i> View
             </button>
 
             <?php if ($role === 'admin'): ?>
             <!-- Edit Button -->
             <a href="../purchases/updatepurchase.php?id=<?= $inv['id'] ?>" class="btn-action-custom btn-edit-card" title="Edit Invoice">
-              <i class="feather-edit-2"></i> Edit
+              <i class="fas fa-edit"></i> Edit
             </a>
 
             <!-- Delete Button -->
             <button type="button" class="btn-action-custom btn-delete-card" onclick="confirmDeleteInvoice(<?= $inv['id'] ?>, '<?= htmlspecialchars($inv['invoice_no'], ENT_QUOTES) ?>')" title="Delete Invoice">
-              <i class="feather-trash-2"></i> Delete
+              <i class="fas fa-trash-alt"></i> Delete
             </button>
             <?php endif; ?>
 
             <!-- Print PDF Button -->
             <a href="../purchases/print_invoice.php?id=<?= $inv['id'] ?>" target="_blank" class="btn-action-custom btn-print-card" title="Print Invoice PDF">
-              <i class="feather-printer"></i>
+              <i class="fas fa-print"></i> Print
             </a>
           </div>
         </div>
@@ -791,18 +791,18 @@ unset($inv);
               <td class="text-center">
                 <div class="d-inline-flex gap-1">
                   <button type="button" class="btn btn-sm btn-outline-primary" onclick="openInvoiceModal(<?= $inv['id'] ?>)" title="View Details">
-                    <i class="feather-eye"></i>
+                    <i class="fas fa-eye"></i>
                   </button>
                   <?php if ($role === 'admin'): ?>
                   <a href="../purchases/updatepurchase.php?id=<?= $inv['id'] ?>" class="btn btn-sm btn-outline-warning" title="Edit">
-                    <i class="feather-edit-2"></i>
+                    <i class="fas fa-edit"></i>
                   </a>
                   <button type="button" class="btn btn-sm btn-outline-danger" onclick="confirmDeleteInvoice(<?= $inv['id'] ?>, '<?= htmlspecialchars($inv['invoice_no'], ENT_QUOTES) ?>')" title="Delete">
-                    <i class="feather-trash-2"></i>
+                    <i class="fas fa-trash-alt"></i>
                   </button>
                   <?php endif; ?>
                   <a href="../purchases/print_invoice.php?id=<?= $inv['id'] ?>" target="_blank" class="btn btn-sm btn-outline-secondary" title="Print PDF">
-                    <i class="feather-printer"></i>
+                    <i class="fas fa-print"></i>
                   </a>
                 </div>
               </td>
@@ -824,7 +824,7 @@ unset($inv);
     <div class="modal-content border-0 shadow-lg">
       <div class="modal-header modal-invoice-header py-3 px-4">
         <div class="d-flex align-items-center gap-2">
-          <i class="feather-file-text fs-4 text-warning"></i>
+          <i class="fas fa-file-invoice fs-4 text-warning"></i>
           <div>
             <h5 class="modal-title text-white fw-bold mb-0" id="modalInvoiceNo">Invoice Details</h5>
             <small class="text-light opacity-75" id="modalPartyName">-</small>
@@ -922,10 +922,10 @@ unset($inv);
 
       <div class="modal-footer bg-light px-4 py-3">
         <a href="#" id="modalPrintBtn" target="_blank" class="btn btn-outline-secondary">
-          <i class="feather-printer me-1"></i> Print Invoice PDF
+          <i class="fas fa-print me-1"></i> Print Invoice PDF
         </a>
         <a href="#" id="modalEditBtn" class="btn btn-primary" style="background:#F97316; border-color:#F97316;">
-          <i class="feather-edit-2 me-1"></i> Edit Invoice
+          <i class="fas fa-edit me-1"></i> Edit Invoice
         </a>
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
       </div>
