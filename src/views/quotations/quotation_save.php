@@ -90,9 +90,11 @@ try {
 
         $prod = $prodRes->fetch_assoc();
 
-        if (isset($prod['current_stock']) && $qty > (float)$prod['current_stock']) {
+        // Enforce strict stock check only when directly finalizing (which deducts inventory).
+        // Draft quotations can be saved with any requested quantity regardless of current stock.
+        if ($status === 'final' && isset($prod['current_stock']) && $qty > (float)$prod['current_stock']) {
             throw new Exception(
-                "Insufficient stock for \"{$prod['product_name']}\". Available: {$prod['current_stock']}, Requested: $qty."
+                "Insufficient stock for \"{$prod['product_name']}\". Available: {$prod['current_stock']}, Requested: $qty. Please save as a Draft quotation instead."
             );
         }
 
@@ -271,7 +273,30 @@ try {
 
     $conn->rollback();
 
-    echo "<h3>Error Saving Quotation</h3>";
-    echo htmlspecialchars($e->getMessage());
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Quotation Error</title>
+        <?php include __DIR__ . '/../partials/head.php'; ?>
+    </head>
+    <body style="background:#f1f5f9; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px; font-family:'Inter',sans-serif;">
+        <div style="background:#fff; max-width:540px; width:100%; border-radius:14px; padding:32px; box-shadow:0 10px 30px rgba(0,0,0,0.08); text-align:center; border:1px solid #e2e8f0;">
+            <div style="width:64px; height:64px; border-radius:50%; background:#fee2e2; color:#ef4444; display:flex; align-items:center; justify-content:center; font-size:28px; margin:0 auto 18px;">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <h4 style="color:#0f172a; font-weight:700; margin-bottom:12px; font-size:20px;">Unable to Save Quotation</h4>
+            <p style="color:#475569; font-size:14px; line-height:1.6; margin-bottom:24px; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+                <?= htmlspecialchars($e->getMessage()) ?>
+            </p>
+            <button onclick="window.history.back()" class="btn btn-primary" style="padding:10px 24px; border-radius:8px; font-weight:600; background:linear-gradient(135deg, #185A9E, #ED812F); border:none;">
+                <i class="fas fa-arrow-left me-1"></i> Go Back & Fix
+            </button>
+        </div>
+    </body>
+    </html>
+    <?php
+    exit;
 }
 ?>

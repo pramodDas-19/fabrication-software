@@ -30,8 +30,53 @@ if (($quotation['status'] ?? '') === 'final') {
 try {
     $conn->begin_transaction();
 
+    // Fetch full quotation details
+    $quotationResult = $conn->query("SELECT * FROM quotations WHERE id = $quotationId");
+    $quotation = $quotationResult ? $quotationResult->fetch_assoc() : null;
+    if (!$quotation) {
+        throw new Exception("Quotation not found.");
+    }
+    if (in_array(strtolower($quotation['status'] ?? ''), ['final', 'converted'], true)) {
+        throw new Exception("This quotation has already been converted to an invoice.");
+    }
+
+    $customerId      = (int)$quotation['customer_id'];
+    $totalAmount     = (float)$quotation['total_amount'];
+    $marginPercent   = (float)$quotation['margin_percent'];
+    $discountPercent = (float)$quotation['discount_percent'];
+    $grandTotal      = (float)$quotation['grand_total'];
+    $notes           = $conn->real_escape_string($quotation['notes'] ?? '');
+    $createdBy       = !empty($quotation['created_by']) ? (int)$quotation['created_by'] : (int)($_SESSION['user']['id'] ?? 1);
+    $invoiceDate     = date('Y-m-d');
+    $dueDate         = date('Y-m-d', strtotime('+15 days'));
+
+    // Generate unique invoice number: INV-YYMMDD-XXXX
+    $baseInvNum = 'INV-' . date('ymd') . '-' . str_pad($quotationId, 4, '0', STR_PAD_LEFT);
+    $checkInv = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$baseInvNum'");
+    $invoiceNumber = ($checkInv && $checkInv->num_rows > 0) ? $baseInvNum . '-' . rand(10, 99) : $baseInvNum;
+
+    // 1. Create Sales Invoice
+    $insertInvoiceSql = "
+        INSERT INTO sales_invoices (
+            invoice_number, quotation_id, customer_id, invoice_date, due_date,
+            total_amount, margin_percent, discount_percent, grand_total,
+            payment_status, payment_method, notes, status, created_by
+        ) VALUES (
+            '$invoiceNumber', $quotationId, $customerId, '$invoiceDate', '$dueDate',
+            $totalAmount, $marginPercent, $discountPercent, $grandTotal,
+            'unpaid', 'cash', '$notes', 'active', $createdBy
+        )
+    ";
+
+    if (!$conn->query($insertInvoiceSql)) {
+        throw new Exception("Failed to create sales invoice: " . $conn->error());
+    }
+
+    $invoiceId = $conn->insert_id();
+
+    // 2. Fetch quotation items
     $itemsResult = $conn->query("
-        SELECT qi.product_id, qi.mode, qi.quantity, p.product_name, COALESCE(p.quantity, 0) AS current_stock
+        SELECT qi.*, p.product_name, COALESCE(p.quantity, 0) AS current_stock
         FROM quotation_items qi
         LEFT JOIN products p ON p.product_id = qi.product_id
         WHERE qi.quotation_id = $quotationId
@@ -48,42 +93,64 @@ try {
         throw new Exception("This quotation has no line items to convert.");
     }
 
+    // 3. Insert into sales_invoice_items & deduct inventory (Option B: allows conversion even if stock is 0 / backordered)
     foreach ($items as $item) {
-        $qty = (float)$item['quantity'];
-        if ($qty > (float)$item['current_stock']) {
-            throw new Exception(
-                "Insufficient stock for \"{$item['product_name']}\". Available: {$item['current_stock']}, Required: $qty."
-            );
+        $productId  = (int)$item['product_id'];
+        $qty        = (float)$item['quantity'];
+        $mode       = $conn->real_escape_string($item['mode'] ?? '');
+        $weight     = (float)($item['weight'] ?? 0);
+        $size       = $conn->real_escape_string($item['size'] ?? '');
+        $basePrice  = (float)($item['base_price'] ?? $item['rate'] ?? 0);
+        $adjustment = (float)($item['adjustment'] ?? 0);
+        $finalPrice = (float)($item['final_price'] ?? $item['rate'] ?? 0);
+        $rate       = (float)($item['rate'] ?? 0);
+        $amount     = (float)($item['amount'] ?? $item['total'] ?? 0);
+        $total      = (float)($item['total'] ?? $item['amount'] ?? 0);
+
+        $insertItemSql = "
+            INSERT INTO sales_invoice_items (
+                invoice_id, product_id, mode, quantity, weight, size,
+                base_price, adjustment, final_price, rate, amount, total
+            ) VALUES (
+                $invoiceId, $productId, '$mode', $qty, $weight, '$size',
+                $basePrice, $adjustment, $finalPrice, $rate, $amount, $total
+            )
+        ";
+
+        if (!$conn->query($insertItemSql)) {
+            throw new Exception("Failed to record invoice item for product #$productId: " . $conn->error());
         }
-    }
 
-    foreach ($items as $item) {
-        $productId = (int)$item['product_id'];
-        $qty = (float)$item['quantity'];
-        $mode = strtolower($item['mode'] ?? '');
+        // Deduct inventory (can reflect negative/backorder if stock is 0 as per Option B)
+        $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $productId");
 
-        $conn->query("UPDATE products SET quantity = MAX(0, quantity - $qty) WHERE product_id = $productId");
-
-        $remarks = "Quotation QTN-" . str_pad($quotationId, 4, '0', STR_PAD_LEFT) . " converted to invoice";
+        $remarks = "Quotation QTN-" . str_pad($quotationId, 4, '0', STR_PAD_LEFT) . " converted to Invoice " . $invoiceNumber;
         $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'OUT', $qty, '$remarks')");
 
         // Cut-Piece tracking (Method 2: Per Running Meter cut-piece rule)
-        if ($mode === 'per running meter' || strpos($mode, 'meter') !== false) {
+        $modeLower = strtolower($mode);
+        if ($modeLower === 'per running meter' || strpos($modeLower, 'meter') !== false) {
             $stdLength = 6.0;
             if ($qty < $stdLength && $qty > 0) {
                 $remLength = $stdLength - $qty;
                 $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes)
-                              VALUES ($productId, $stdLength, $remLength, 1, 'Logged from Quotation to Invoice Conversion')");
+                              VALUES ($productId, $stdLength, $remLength, 1, 'Logged from Quotation to Invoice Conversion ($invoiceNumber)')");
             }
         }
     }
 
-    $conn->query("UPDATE quotations SET status = 'final' WHERE id = $quotationId");
+    // 4. Mark quotation as converted
+    $conn->query("UPDATE quotations SET status = 'converted' WHERE id = $quotationId");
 
     $conn->commit();
-    echo "<script>alert('Quotation converted to invoice successfully. Stock has been deducted.'); window.location.href='$redirect';</script>";
+
+    // Redirect to Invoice View with success toast
+    header("Location: ../invoices/invoice_view.php?id=" . $invoiceId . "&converted=1");
+    exit;
+
 } catch (Exception $e) {
     $conn->rollback();
     $message = addslashes($e->getMessage());
     echo "<script>alert('Unable to convert to invoice: $message'); window.location.href='$redirect';</script>";
+    exit;
 }

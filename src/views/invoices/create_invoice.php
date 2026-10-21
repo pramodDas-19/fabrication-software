@@ -1,0 +1,620 @@
+<?php
+if (session_status() == PHP_SESSION_NONE) {
+    session_start();
+}
+
+if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
+    echo "Unauthorized access.";
+    exit;
+}
+
+$role = $_SESSION['user']['role'];
+include __DIR__ . '/../../config/db.php';
+$selected_customer = $_GET['new_customer'] ?? '';
+
+// Pre-fetch all products for dropdown
+$products_res = $conn->query("
+    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, c.category_name
+    FROM products p
+    LEFT JOIN categories c ON p.category_id = c.category_id
+    ORDER BY p.product_name ASC
+");
+$all_products = [];
+if ($products_res) {
+    while ($p = $products_res->fetch_assoc()) {
+        $all_products[] = $p;
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<?php include __DIR__ . '/../partials/head.php';?>
+<style>
+    .inv-page {
+        margin-bottom: 40px;
+    }
+    .inv-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 3px 14px rgba(15, 118, 110, 0.05);
+        padding: 22px;
+        margin-bottom: 20px;
+    }
+    .inv-card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 12px;
+        margin-bottom: 16px;
+        border-bottom: 1px solid #eef2f6;
+    }
+    .inv-card-header h5 {
+        margin: 0;
+        color: #0f766e;
+        font-size: 16px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .items-table th {
+        background: #f8fafc;
+        color: #475569;
+        font-weight: 700;
+        font-size: 11px;
+        text-transform: uppercase;
+        border-bottom: 2px solid #e2e8f0;
+        padding: 10px;
+        white-space: nowrap;
+    }
+    .items-table td {
+        vertical-align: top;
+        padding: 8px 6px;
+        border-bottom: 1px solid #f1f5f9;
+    }
+    .stock-chip {
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: #e6f4ea;
+        color: #137333;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .stock-chip.low {
+        background: #fce8e6;
+        color: #c5221f;
+    }
+    .sticky-summary {
+        position: sticky;
+        top: 20px;
+    }
+    .summary-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 22px;
+        box-shadow: 0 4px 20px rgba(15, 118, 110, 0.08);
+    }
+    .summary-card-title {
+        font-size: 15px;
+        font-weight: 700;
+        color: #0f766e;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #eef2f6;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .summary-line {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 12px;
+        font-size: 13px;
+        color: #475569;
+    }
+    .summary-line strong {
+        color: #1e293b;
+    }
+    .summary-line.grand-total {
+        border-top: 2px dashed #cbd5e1;
+        padding-top: 14px;
+        margin-top: 14px;
+        font-size: 18px;
+        font-weight: 800;
+        color: #0f766e;
+    }
+    .btn-gradient-submit {
+        background: linear-gradient(135deg, #0f766e 0%, #1E5AA8 100%);
+        border: none;
+        color: #fff;
+        font-weight: 700;
+        padding: 12px;
+        border-radius: 8px;
+        width: 100%;
+        margin-top: 10px;
+        transition: opacity 0.2s;
+    }
+    .btn-gradient-submit:hover {
+        color: #fff;
+        opacity: 0.95;
+    }
+</style>
+<body>
+<div id="global-loader"><div class="whirly-loader"></div></div>
+<div class="main-wrapper">
+<?php include __DIR__ . '/../partials/header.php'; ?>
+<?php include __DIR__ . '/../partials/sidebar.php'; ?>
+
+<div class="page-wrapper">
+<div class="content inv-page">
+
+    <!-- Header & Breadcrumbs -->
+    <div class="d-flex flex-wrap align-items-center justify-content-between mb-4 gap-2">
+        <div>
+            <h4 style="font-weight: 800; color: #1e293b; margin: 0; font-size: 22px;">
+                🧾 Create Direct Invoice
+            </h4>
+            <p class="text-muted" style="margin: 4px 0 0; font-size: 13px;">
+                Generate an immediate sales invoice with live inventory deduction
+            </p>
+        </div>
+        <div>
+            <a href="invoice_list.php" class="btn btn-outline-secondary" style="border-radius: 8px; font-weight: 600;">
+                <i class="fas fa-arrow-left me-1"></i> Back to Invoices
+            </a>
+        </div>
+    </div>
+
+    <form action="invoice_save.php" method="post" id="invoiceForm">
+        <div class="row">
+
+            <!-- LEFT COLUMN (Main Data) -->
+            <div class="col-lg-8 col-12">
+
+                <!-- 1. Customer Selection Card -->
+                <div class="inv-card">
+                    <div class="inv-card-header">
+                        <h5><i class="fas fa-user-check"></i> Customer Information</h5>
+                        <a href="../customers/add_customer.php?return_to=create_invoice" class="btn btn-sm btn-outline-primary" style="border-radius: 6px; font-size: 12px;">
+                            <i class="fas fa-user-plus me-1"></i> New Customer
+                        </a>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-12 mb-3">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Select Existing Customer <span class="text-danger">*</span></label>
+                            <select name="client_id" id="customer_select" class="form-select select2" required style="font-size: 14px;">
+                                <option value="">-- Choose Customer --</option>
+                                <?php
+                                $cust_res = $conn->query("SELECT id, name, company, phone FROM customers ORDER BY name ASC");
+                                if ($cust_res) {
+                                    while ($c = $cust_res->fetch_assoc()) {
+                                        $isSelected = ($selected_customer && $c['name'] === $selected_customer) ? 'selected' : '';
+                                        $label = htmlspecialchars($c['name']) . ($c['company'] ? ' (' . htmlspecialchars($c['company']) . ')' : '') . ' - ' . htmlspecialchars($c['phone']);
+                                        echo "<option value=\"{$c['id']}\" $isSelected>{$label}</option>";
+                                    }
+                                }
+                                ?>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Customer Detail Readonly Preview -->
+                    <div id="customerPreview" style="display: none; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin-top: 10px;">
+                        <div class="row g-2">
+                            <div class="col-md-3 col-6"><small class="text-muted d-block">Phone</small><strong id="lblPhone">-</strong></div>
+                            <div class="col-md-3 col-6"><small class="text-muted d-block">Company</small><strong id="lblCompany">-</strong></div>
+                            <div class="col-md-3 col-6"><small class="text-muted d-block">Contact Person</small><strong id="lblContact">-</strong></div>
+                            <div class="col-md-3 col-6"><small class="text-muted d-block">Address</small><strong id="lblAddress" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">-</strong></div>
+                        </div>
+                    </div>
+
+                    <input type="hidden" name="client_phone" id="client_phone">
+                    <input type="hidden" name="client_company" id="client_company">
+                    <input type="hidden" name="client_address" id="client_address">
+                    <input type="hidden" name="contact_person" id="contact_person">
+                </div>
+
+                <!-- 2. Invoice Line Items Card -->
+                <div class="inv-card">
+                    <div class="inv-card-header">
+                        <h5><i class="fas fa-layer-group"></i> Materials & Line Items</h5>
+                        <span class="text-muted" style="font-size: 12px;">Add materials, specify quantity & adjustments</span>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table items-table" id="invoiceProductsTable">
+                            <thead>
+                                <tr>
+                                    <th style="min-width: 240px;">Material / Product</th>
+                                    <th style="width: 100px;">Unit Mode</th>
+                                    <th style="width: 95px;">Base Rate</th>
+                                    <th style="width: 85px;">+/- Adj.</th>
+                                    <th style="width: 95px;">Final Rate</th>
+                                    <th style="width: 85px;">Quantity</th>
+                                    <th style="width: 110px;">Subtotal (₹)</th>
+                                    <th style="width: 40px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="product_rows">
+                                <tr class="product_row">
+                                    <td>
+                                        <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
+                                            <option value="">-- Select Material --</option>
+                                            <?php foreach ($all_products as $p): ?>
+                                                <option value="<?= $p['product_id'] ?>"
+                                                        data-rate="<?= (float)$p['rate'] ?>"
+                                                        data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
+                                                        data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
+                                                        data-stock="<?= (float)$p['stock'] ?>"
+                                                        data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
+                                                        data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
+                                                        data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
+                                                    <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>)
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <div class="meta-row d-flex align-items-center gap-2 mt-1">
+                                            <span class="stock-chip stock-chip-display"><i class="fas fa-boxes"></i> Stock: -</span>
+                                            <span class="location-chip" style="font-size: 11px; color:#475569;"><i class="fas fa-map-marker-alt"></i> Yard: -</span>
+                                        </div>
+                                        <input type="hidden" class="stock_display">
+                                    </td>
+                                    <td>
+                                        <input type="text" name="mode[]" class="form-control calc_mode" readonly placeholder="Auto" style="font-size: 12px; background: #f8fafc;">
+                                    </td>
+                                    <td>
+                                        <input type="text" name="base_price[]" class="form-control base_price" readonly style="font-size: 13px; font-weight: 600; background: #f8fafc;">
+                                    </td>
+                                    <td>
+                                        <input type="number" step="0.01" name="adjustment[]" class="form-control adjustment" value="0" placeholder="0" style="font-size: 13px;" title="+ Markup or - Discount">
+                                    </td>
+                                    <td>
+                                        <input type="text" name="final_price[]" class="form-control final_price" style="font-size: 13px; font-weight: 700; color: #0f766e;">
+                                    </td>
+                                    <td>
+                                        <input type="number" name="quantity[]" class="form-control qty" min="1" step="1" required style="font-size: 13px; font-weight: 700;">
+                                        <span class="stock-warning text-warning" style="display:none; font-size: 10px; font-weight: 700;">Exceeds stock (Backorder)</span>
+                                    </td>
+                                    <td>
+                                        <input type="text" name="subtotal[]" class="form-control subtotal" readonly style="font-size: 13px; font-weight: 700; color: #0f766e; background: #f8fafc;">
+                                    </td>
+                                    <td class="text-center">
+                                        <button type="button" class="btn btn-sm btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 4px 8px;">
+                                            <i class="fas fa-trash-alt"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="mt-3">
+                        <button type="button" class="btn btn-outline-primary" id="add_product" style="border-radius: 8px; font-weight: 600;">
+                            <i class="fas fa-plus me-1"></i> Add Another Material
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. Payment & Billing Details Card -->
+                <div class="inv-card">
+                    <div class="inv-card-header">
+                        <h5><i class="fas fa-credit-card"></i> Payment & Terms</h5>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-3 col-6 mb-3">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Invoice Date</label>
+                            <input type="date" name="invoice_date" class="form-control" value="<?= date('Y-m-d') ?>">
+                        </div>
+                        <div class="col-md-3 col-6 mb-3">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Due Date</label>
+                            <input type="date" name="due_date" class="form-control" value="<?= date('Y-m-d', strtotime('+15 days')) ?>">
+                        </div>
+                        <div class="col-md-3 col-6 mb-3">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Payment Status</label>
+                            <select name="payment_status" class="form-select">
+                                <option value="unpaid">⏳ Unpaid</option>
+                                <option value="paid">✅ Paid</option>
+                                <option value="partial">💳 Partially Paid</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3 col-6 mb-3">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Payment Method</label>
+                            <select name="payment_method" class="form-select">
+                                <option value="cash">💵 Cash</option>
+                                <option value="upi">📱 UPI / QR</option>
+                                <option value="bank_transfer">🏦 Bank Transfer (NEFT/RTGS)</option>
+                                <option value="cheque">📝 Cheque</option>
+                                <option value="credit">🤝 Credit / Ledger</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Notes / Remarks</label>
+                            <input type="text" name="notes" class="form-control" placeholder="e.g. Delivered by truck MH-12. Goods verified.">
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- RIGHT COLUMN (Sticky Summary) -->
+            <div class="col-lg-4 col-12">
+                <div class="sticky-summary">
+                    <div class="summary-card">
+                        <div class="summary-card-title">
+                            <span><i class="fas fa-calculator me-1"></i> Invoice Summary</span>
+                            <span class="badge bg-light text-dark" style="font-size: 11px;">INR (₹)</span>
+                        </div>
+
+                        <div class="summary-line">
+                            <span>Materials Subtotal</span>
+                            <strong>₹ <span id="itemsSubtotal">0.00</span></strong>
+                        </div>
+
+                        <!-- Margin Adjustment Row -->
+                        <div class="summary-line align-items-center">
+                            <div class="d-flex align-items-center gap-2">
+                                <span>Margin</span>
+                                <div class="input-group input-group-sm" style="width: 80px;">
+                                    <input type="number" name="margin" id="margin" class="form-control form-control-sm" step="0.5" value="0" style="padding: 2px 6px;">
+                                    <span class="input-group-text" style="padding: 2px 6px;">%</span>
+                                </div>
+                            </div>
+                            <strong style="color: #16845b;">+ ₹ <span id="marginAmt">0.00</span></strong>
+                        </div>
+
+                        <!-- Discount Adjustment Row -->
+                        <div class="summary-line align-items-center">
+                            <div class="d-flex align-items-center gap-2">
+                                <span>Discount</span>
+                                <div class="input-group input-group-sm" style="width: 80px;">
+                                    <input type="number" name="discount" id="discount" class="form-control form-control-sm" step="0.5" value="0" style="padding: 2px 6px;">
+                                    <span class="input-group-text" style="padding: 2px 6px;">%</span>
+                                </div>
+                            </div>
+                            <strong style="color: #c0392b;">- ₹ <span id="discountAmt">0.00</span></strong>
+                        </div>
+
+                        <!-- Grand Total -->
+                        <div class="summary-line grand-total">
+                            <span>Grand Total</span>
+                            <strong>₹ <span id="grandTotalAmt">0.00</span></strong>
+                        </div>
+
+                        <input type="hidden" name="grand_total" id="grand_total_input" value="0.00">
+
+                        <!-- Submission Button -->
+                        <button type="submit" name="save_invoice" class="btn btn-gradient-submit" id="saveInvoiceBtn">
+                            <i class="fas fa-check-circle me-1"></i> Create & Finalize Invoice
+                        </button>
+
+                        <div class="mt-3 p-2 text-center" style="background:#f8fafc; border-radius:6px; font-size:11px; color:#64748b;">
+                            <i class="fas fa-boxes text-primary"></i> Stock will be deducted immediately upon invoice generation.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </form>
+
+</div>
+</div>
+</div>
+
+<?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
+
+<script>
+$(document).ready(function() {
+    // Customer Selection handler
+    $('#customer_select').on('change', function() {
+        const customerId = $(this).val();
+        if (customerId) {
+            $.getJSON('/api/get_customer.php', { id: customerId }, function(data) {
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                    return;
+                }
+                $('#client_phone').val(data.phone || '');
+                $('#client_company').val(data.company || '');
+                $('#client_address').val(data.address || '');
+                $('#contact_person').val(data.contact_person || '');
+
+                $('#lblPhone').text(data.phone || 'N/A');
+                $('#lblCompany').text(data.company || 'N/A');
+                $('#lblContact').text(data.contact_person || 'N/A');
+                $('#lblAddress').text(data.address || 'N/A');
+
+                $('#customerPreview').slideDown(200);
+            }).fail(function() {
+                // Fallback direct AJAX if api route differs
+                $.getJSON('../../api/get_customer.php', { id: customerId }, function(data) {
+                    $('#client_phone').val(data.phone || '');
+                    $('#client_company').val(data.company || '');
+                    $('#client_address').val(data.address || '');
+                    $('#contact_person').val(data.contact_person || '');
+
+                    $('#lblPhone').text(data.phone || 'N/A');
+                    $('#lblCompany').text(data.company || 'N/A');
+                    $('#lblContact').text(data.contact_person || 'N/A');
+                    $('#lblAddress').text(data.address || 'N/A');
+
+                    $('#customerPreview').slideDown(200);
+                });
+            });
+        } else {
+            $('#client_phone, #client_company, #client_address, #contact_person').val('');
+            $('#customerPreview').slideUp(200);
+        }
+    });
+
+    if ($('#customer_select').val()) {
+        $('#customer_select').trigger('change');
+    }
+});
+
+// Product selection logic
+$(document).on('change', '.product_select', function () {
+    const row = $(this).closest('.product_row');
+    const selectedOption = $(this).find('option:selected');
+    const productId = $(this).val();
+
+    if (!productId) {
+        row.find('.base_price, .calc_mode, .stock_display, .final_price, .subtotal').val('');
+        row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
+        row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
+        row.data('stock', 0);
+        return;
+    }
+
+    const rate = parseFloat(selectedOption.data('rate')) || 0;
+    const mode = selectedOption.data('mode') || 'per_piece';
+    const weight = parseFloat(String(selectedOption.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
+    const stock = parseFloat(selectedOption.data('stock')) || 0;
+    const loc = selectedOption.data('loc') || 'Unassigned';
+
+    const modeLabels = {
+        'weight_x_cost': 'Weight × Rate',
+        'per_piece': 'Per Piece',
+        'per_bundle': 'Per Bundle',
+        'per_meter': 'Per Meter',
+        'per_foot': 'Per Foot'
+    };
+    const modeText = modeLabels[mode] || mode;
+
+    row.find('.base_price').val(rate.toFixed(2));
+    row.find('.calc_mode').val(modeText);
+    row.find('.stock_display').val(stock);
+    row.data('stock', stock);
+    row.data('mode', mode);
+    row.data('weight', weight);
+
+    // Update Stock & Yard Chips
+    const stockChip = row.find('.stock-chip-display');
+    stockChip.html('<i class="fas fa-boxes"></i> In Stock: ' + stock);
+    if (stock <= 0) {
+        stockChip.addClass('low').html('<i class="fas fa-exclamation-triangle"></i> Out of Stock');
+    } else {
+        stockChip.removeClass('low');
+    }
+
+    let yardText = '<i class="fas fa-map-marker-alt"></i> Yard: ' + loc;
+    if (weight > 0) {
+        yardText += ' &middot; ' + weight + ' kg/pc';
+    }
+    row.find('.location-chip').html(yardText);
+
+    const adj = parseFloat(row.find('.adjustment').val()) || 0;
+    row.find('.final_price').val((rate + adj).toFixed(2));
+
+    recalcRow(row);
+});
+
+// Adjustment input handler
+$(document).on('input', '.adjustment', function () {
+    const row = $(this).closest('.product_row');
+    const base = parseFloat(row.find('.base_price').val()) || 0;
+    const adj = parseFloat($(this).val()) || 0;
+    row.find('.final_price').val((base + adj).toFixed(2));
+    recalcRow(row);
+});
+
+// Final price or quantity changes
+$(document).on('input', '.final_price, .qty', function () {
+    const row = $(this).closest('.product_row');
+    recalcRow(row);
+});
+
+function recalcRow(row) {
+    const finalPrice = parseFloat(row.find('.final_price').val()) || 0;
+    const qty = parseFloat(row.find('.qty').val()) || 0;
+    const stock = parseFloat(row.data('stock')) || 0;
+    const mode = row.data('mode') || 'per_piece';
+    const weight = parseFloat(String(row.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
+
+    let subtotal = finalPrice * qty;
+    if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
+        subtotal = finalPrice * qty * weight;
+    }
+    row.find('.subtotal').val(subtotal.toFixed(2));
+
+    if (qty > stock && row.find('.product_select').val()) {
+        row.find('.stock-warning').show();
+    } else {
+        row.find('.stock-warning').hide();
+    }
+
+    recalcAll();
+}
+
+function recalcAll() {
+    let subtotalSum = 0;
+    $('.product_row').each(function () {
+        subtotalSum += parseFloat($(this).find('.subtotal').val()) || 0;
+    });
+
+    const marginPercent = parseFloat($('#margin').val()) || 0;
+    const discountPercent = parseFloat($('#discount').val()) || 0;
+
+    const marginAmt = subtotalSum * (marginPercent / 100);
+    const discountAmt = subtotalSum * (discountPercent / 100);
+    const grandTotal = subtotalSum + marginAmt - discountAmt;
+
+    $('#itemsSubtotal').text(subtotalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#marginAmt').text(marginAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#discountAmt').text(discountAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#grandTotalAmt').text(grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#grand_total_input').val(grandTotal.toFixed(2));
+}
+
+$('#margin, #discount').on('input', recalcAll);
+
+// Add Row
+$('#add_product').click(function () {
+    let row = $('.product_row:first').clone();
+    row.find('input').val('');
+    row.find('select').val('');
+    row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
+    row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
+    row.find('.stock-warning').hide();
+    row.removeData('stock');
+    $('#product_rows').append(row);
+});
+
+// Remove Row
+$(document).on('click', '.remove_row', function () {
+    if ($('.product_row').length > 1) {
+        $(this).closest('.product_row').remove();
+        recalcAll();
+    } else {
+        alert('Invoice must contain at least one line item.');
+    }
+});
+
+// Form Submit Validation
+$('#invoiceForm').on('submit', function (e) {
+    let hasZeroQty = false;
+
+    $('.product_row').each(function () {
+        const prod = $(this).find('.product_select').val();
+        if (prod) {
+            const qty = parseFloat($(this).find('.qty').val()) || 0;
+            if (qty <= 0) {
+                hasZeroQty = true;
+            }
+        }
+    });
+
+    if (hasZeroQty) {
+        e.preventDefault();
+        alert('Please enter a valid quantity greater than 0 for all selected products.');
+    }
+});
+</script>
+</body>
+</html>

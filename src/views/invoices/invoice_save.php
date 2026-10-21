@@ -1,0 +1,221 @@
+<?php
+if (session_status() == PHP_SESSION_NONE) {
+    session_start();
+}
+include __DIR__ . '/../../config/db.php';
+
+if (!isset($_SESSION['user']) || !isset($_SESSION['user']['id'])) {
+    echo "Unauthorized access.";
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header("Location: create_invoice.php");
+    exit;
+}
+
+$created_by = (int)$_SESSION['user']['id'];
+
+$conn->begin_transaction();
+
+try {
+    $client_id = isset($_POST['client_id']) ? intval($_POST['client_id']) : 0;
+    if ($client_id <= 0) {
+        throw new Exception("Please select a customer.");
+    }
+
+    $customerRes = $conn->query("SELECT * FROM customers WHERE id = $client_id");
+    if (!$customerRes || $customerRes->num_rows == 0) {
+        throw new Exception("Selected customer could not be found.");
+    }
+    $customer = $customerRes->fetch_assoc();
+
+    $margin         = isset($_POST['margin']) ? floatval($_POST['margin']) : 0;
+    $discount       = isset($_POST['discount']) ? floatval($_POST['discount']) : 0;
+    $invoice_date   = !empty($_POST['invoice_date']) ? $conn->real_escape_string($_POST['invoice_date']) : date('Y-m-d');
+    $due_date       = !empty($_POST['due_date']) ? $conn->real_escape_string($_POST['due_date']) : date('Y-m-d', strtotime('+15 days'));
+    $payment_status = !empty($_POST['payment_status']) ? $conn->real_escape_string($_POST['payment_status']) : 'unpaid';
+    $payment_method = !empty($_POST['payment_method']) ? $conn->real_escape_string($_POST['payment_method']) : 'cash';
+    $notes          = !empty($_POST['notes']) ? $conn->real_escape_string($_POST['notes']) : '';
+
+    if (!isset($_POST['product_id']) || !is_array($_POST['product_id'])) {
+        throw new Exception("Please select at least one material.");
+    }
+
+    $items = [];
+    $total_products = count($_POST['product_id']);
+
+    for ($i = 0; $i < $total_products; $i++) {
+        $product_id = intval($_POST['product_id'][$i]);
+        $qty        = isset($_POST['quantity'][$i]) ? floatval($_POST['quantity'][$i]) : 0;
+
+        if ($product_id <= 0 || $qty <= 0) {
+            continue;
+        }
+
+        $prodRes = $conn->query("
+            SELECT product_id, product_name, calculation_mode, rate, weight, quantity as current_stock, standard_size
+            FROM products
+            WHERE product_id = $product_id
+        ");
+
+        if (!$prodRes || $prodRes->num_rows == 0) {
+            throw new Exception("One of the selected materials could not be found.");
+        }
+
+        $prod = $prodRes->fetch_assoc();
+
+        $mode = $conn->real_escape_string(trim($_POST['mode'][$i] ?? $prod['calculation_mode'] ?? 'per_piece'));
+        $weight = (float)($prod['weight'] ?? 0);
+        $size = $conn->real_escape_string($prod['standard_size'] ?? '');
+
+        $base_price = isset($_POST['base_price'][$i]) && $_POST['base_price'][$i] !== ''
+            ? floatval($_POST['base_price'][$i])
+            : (float)$prod['rate'];
+
+        $adjustment = isset($_POST['adjustment'][$i]) && $_POST['adjustment'][$i] !== ''
+            ? floatval($_POST['adjustment'][$i])
+            : 0;
+
+        $final_price = isset($_POST['final_price'][$i]) && $_POST['final_price'][$i] !== ''
+            ? floatval($_POST['final_price'][$i])
+            : ($base_price + $adjustment);
+
+        $amount = $qty * $final_price;
+        if ((strtolower($mode) === 'weight_x_cost' || strtolower($mode) === 'weight x cost') && $weight > 0) {
+            $amount = $qty * $final_price * $weight;
+        }
+
+        $items[] = [
+            'product_id'  => $product_id,
+            'mode'        => $mode,
+            'qty'         => $qty,
+            'weight'      => $weight,
+            'size'        => $size,
+            'base_price'  => $base_price,
+            'adjustment'  => $adjustment,
+            'final_price' => $final_price,
+            'rate'        => $final_price,
+            'amount'      => $amount,
+        ];
+    }
+
+    if (empty($items)) {
+        throw new Exception("Please add at least one material with a quantity greater than zero.");
+    }
+
+    $items_subtotal = 0;
+    foreach ($items as $item) {
+        $items_subtotal += $item['amount'];
+    }
+
+    $margin_amount   = $items_subtotal * ($margin / 100);
+    $discount_amount = $items_subtotal * ($discount / 100);
+    $grand_total     = $items_subtotal + $margin_amount - $discount_amount;
+
+    // Generate unique invoice number: INV-YYMMDD-XXXX
+    $seqRes = $conn->query("SELECT COUNT(*) AS total FROM sales_invoices");
+    $seq = ($seqRes) ? (int)$seqRes->fetch_assoc()['total'] + 1 : rand(100, 999);
+    $invoice_number = 'INV-' . date('ymd') . '-' . str_pad($seq, 4, '0', STR_PAD_LEFT);
+
+    // Ensure uniqueness
+    $dupCheck = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$invoice_number'");
+    if ($dupCheck && $dupCheck->num_rows > 0) {
+        $invoice_number .= '-' . rand(10, 99);
+    }
+
+    $insertInvoice = "
+        INSERT INTO sales_invoices (
+            invoice_number, quotation_id, customer_id, invoice_date, due_date,
+            total_amount, margin_percent, discount_percent, grand_total,
+            payment_status, payment_method, notes, status, created_by
+        ) VALUES (
+            '$invoice_number', NULL, $client_id, '$invoice_date', '$due_date',
+            $items_subtotal, $margin, $discount, $grand_total,
+            '$payment_status', '$payment_method', '$notes', 'active', $created_by
+        )
+    ";
+
+    if (!$conn->query($insertInvoice)) {
+        throw new Exception("Failed to insert invoice record: " . $conn->error());
+    }
+
+    $invoice_id = $conn->insert_id();
+
+    // Insert Items & Deduct stock
+    foreach ($items as $it) {
+        $pid  = $it['product_id'];
+        $qty  = $it['qty'];
+        $mode = $it['mode'];
+        $w    = $it['weight'];
+        $s    = $it['size'];
+        $bp   = $it['base_price'];
+        $adj  = $it['adjustment'];
+        $fp   = $it['final_price'];
+        $rate = $it['rate'];
+        $amt  = $it['amount'];
+
+        $insertItem = "
+            INSERT INTO sales_invoice_items (
+                invoice_id, product_id, mode, quantity, weight, size,
+                base_price, adjustment, final_price, rate, amount, total
+            ) VALUES (
+                $invoice_id, $pid, '$mode', $qty, $w, '$s',
+                $bp, $adj, $fp, $rate, $amt, $amt
+            )
+        ";
+
+        if (!$conn->query($insertItem)) {
+            throw new Exception("Failed to insert line item: " . $conn->error());
+        }
+
+        // Deduct inventory (can go negative / backorder per Option B)
+        $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $pid");
+
+        $remarks = "Direct Invoice $invoice_number Generated";
+        $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($pid, 'OUT', $qty, '$remarks')");
+
+        // Cut-Piece tracking
+        $modeLower = strtolower($mode);
+        if ($modeLower === 'per running meter' || strpos($modeLower, 'meter') !== false) {
+            $stdLength = 6.0;
+            if ($qty < $stdLength && $qty > 0) {
+                $remLength = $stdLength - $qty;
+                $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes)
+                              VALUES ($pid, $stdLength, $remLength, 1, 'Logged from Direct Invoice $invoice_number')");
+            }
+        }
+    }
+
+    $conn->commit();
+    header("Location: invoice_view.php?id=" . $invoice_id);
+    exit;
+
+} catch (Exception $e) {
+    $conn->rollback();
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Invoice Creation Error</title>
+        <?php include __DIR__ . '/../partials/head.php'; ?>
+    </head>
+    <body style="background:#f1f5f9; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px; font-family:'Inter',sans-serif;">
+        <div style="background:#fff; max-width:540px; width:100%; border-radius:14px; padding:32px; box-shadow:0 10px 30px rgba(0,0,0,0.08); text-align:center; border:1px solid #e2e8f0;">
+            <div style="width:64px; height:64px; border-radius:50%; background:#fee2e2; color:#ef4444; display:flex; align-items:center; justify-content:center; font-size:28px; margin:0 auto 18px;">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <h4 style="color:#0f172a; font-weight:700; margin-bottom:12px; font-size:20px;">Unable to Generate Invoice</h4>
+            <p style="color:#475569; font-size:14px; line-height:1.6; margin-bottom:24px; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+                <?= htmlspecialchars($e->getMessage()) ?>
+            </p>
+            <button onclick="window.history.back()" class="btn btn-primary" style="padding:10px 24px; border-radius:8px; font-weight:600; background:linear-gradient(135deg, #0f766e, #1E5AA8); border:none;">
+                <i class="fas fa-arrow-left me-1"></i> Go Back & Fix
+            </button>
+        </div>
+    </body>
+    </html>
+    <?php
+    exit;
+}

@@ -14,7 +14,7 @@ $quotation_id = intval($_GET['id']);
 $sql = $conn->query("
 SELECT q.*, c.name AS client_name, c.phone AS client_phone,
        c.company AS client_company, c.contact_person, c.address AS client_address,
-       COALESCE(NULLIF(u.name, ''), u.email) AS created_by_name
+       COALESCE(u.email, 'Admin') AS created_by_name
 FROM quotations q
 LEFT JOIN customers c ON c.id = q.customer_id
 LEFT JOIN users u ON u.id = q.created_by

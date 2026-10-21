@@ -23,7 +23,7 @@ $sql = "SELECT
           q.created_at,
           (SELECT qf.followup_date FROM quotation_followups qf WHERE qf.quotation_id = q.id ORDER BY qf.followup_date DESC LIMIT 1) AS followup_date,
           COALESCE(q.grand_total, 0) AS grand_total,
-          COALESCE(NULLIF(u.name, ''), u.email) AS created_by_name,
+          COALESCE(u.email, 'Admin') AS created_by_name,
           (SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count
         FROM quotations q
         LEFT JOIN customers c ON c.id = q.customer_id
@@ -334,7 +334,7 @@ if ($res) {
         $phone = htmlspecialchars($q['phone'] ?? '');
         $contactPerson = htmlspecialchars($q['contact_person'] ?? '');
         $status = strtolower($q['status'] ?? 'draft');
-        $isFinal = ($status === 'final');
+        $isFinal = ($status === 'final' || $status === 'converted');
         $grandTotal = (float)$q['grand_total'];
         $itemCount = (int)($q['item_count'] ?? 0);
         $createdDate = date('d M Y', strtotime($q['created_at']));
@@ -351,7 +351,7 @@ if ($res) {
               <i class="fas fa-file-invoice"></i> <?= $qtnCode ?>
             </a>
             <span class="qtn-status-pill <?= $isFinal ? 'status-final' : 'status-draft' ?>">
-              <i class="fas <?= $isFinal ? 'fa-check-circle' : 'fa-clock' ?> me-1"></i> <?= $isFinal ? 'Final' : 'Draft' ?>
+              <i class="fas <?= $isFinal ? 'fa-check-circle' : 'fa-clock' ?> me-1"></i> <?= $status === 'converted' ? 'Converted to Invoice' : ($isFinal ? 'Final' : 'Draft') ?>
             </span>
           </div>
 
@@ -451,7 +451,7 @@ if ($res) {
               $qtnId = (int)$q['quotation_id'];
               $qtnCode = 'QTN-' . str_pad($qtnId, 4, '0', STR_PAD_LEFT);
               $status = strtolower($q['status'] ?? 'draft');
-              $isFinal = ($status === 'final');
+              $isFinal = ($status === 'final' || $status === 'converted');
               $searchData = strtolower($qtnCode . ' ' . ($q['client_name'] ?? '') . ' ' . ($q['company'] ?? '') . ' ' . ($q['phone'] ?? '') . ' ' . $status);
             ?>
             <tr data-search="<?= htmlspecialchars($searchData) ?>" data-status="<?= $status ?>">
@@ -472,7 +472,7 @@ if ($res) {
               <td><span class="badge bg-light text-dark border"><?= (int)($q['item_count'] ?? 0) ?> items</span></td>
               <td>
                 <span class="qtn-status-pill <?= $isFinal ? 'status-final' : 'status-draft' ?>">
-                  <?= $isFinal ? 'Final' : 'Draft' ?>
+                  <?= $status === 'converted' ? 'Converted' : ($isFinal ? 'Final' : 'Draft') ?>
                 </span>
               </td>
               <td><strong class="text-success" style="font-size: 15px;">₹ <?= number_format((float)$q['grand_total'], 2) ?></strong></td>

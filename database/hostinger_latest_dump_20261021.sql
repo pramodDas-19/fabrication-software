@@ -994,6 +994,51 @@ INSERT INTO `quotation_followups` (`id`, `quotation_id`, `followup_date`, `metho
 (2, 3, '2026-08-29', 'call', 'valid for 7 days', '2026-08-26 05:52:35');
 
 -- --------------------------------------------------------
+-- Table structure for table `sales_invoices`
+-- --------------------------------------------------------
+
+DROP TABLE IF EXISTS `sales_invoices`;
+CREATE TABLE IF NOT EXISTS `sales_invoices` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `invoice_number` VARCHAR(100) NOT NULL UNIQUE,
+  `quotation_id` INT DEFAULT NULL,
+  `customer_id` INT NOT NULL,
+  `invoice_date` DATE DEFAULT NULL,
+  `due_date` DATE DEFAULT NULL,
+  `total_amount` DECIMAL(12,2) DEFAULT 0.00,
+  `margin_percent` DECIMAL(8,2) DEFAULT 0.00,
+  `discount_percent` DECIMAL(8,2) DEFAULT 0.00,
+  `grand_total` DECIMAL(12,2) DEFAULT 0.00,
+  `payment_status` VARCHAR(50) DEFAULT 'unpaid',
+  `payment_method` VARCHAR(50) DEFAULT 'cash',
+  `notes` TEXT DEFAULT NULL,
+  `status` VARCHAR(50) DEFAULT 'active',
+  `created_by` INT DEFAULT NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- Table structure for table `sales_invoice_items`
+-- --------------------------------------------------------
+
+DROP TABLE IF EXISTS `sales_invoice_items`;
+CREATE TABLE IF NOT EXISTS `sales_invoice_items` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `invoice_id` INT NOT NULL,
+  `product_id` INT NOT NULL,
+  `mode` VARCHAR(50) DEFAULT NULL,
+  `quantity` DECIMAL(12,2) DEFAULT 0.00,
+  `weight` DECIMAL(12,3) DEFAULT 0.000,
+  `size` VARCHAR(100) DEFAULT NULL,
+  `base_price` DECIMAL(12,2) DEFAULT 0.00,
+  `adjustment` DECIMAL(12,2) DEFAULT 0.00,
+  `final_price` DECIMAL(12,2) DEFAULT 0.00,
+  `rate` DECIMAL(12,2) DEFAULT 0.00,
+  `amount` DECIMAL(12,2) DEFAULT 0.00,
+  `total` DECIMAL(12,2) DEFAULT 0.00
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
 -- Table structure for table `stock_logs`
 -- --------------------------------------------------------
 
