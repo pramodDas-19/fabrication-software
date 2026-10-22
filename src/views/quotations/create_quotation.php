@@ -355,7 +355,7 @@ if ($products_res) {
                                                         data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
                                                         data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
                                                         data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
-                                                    <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>)
+                                                    <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
                                                 </option>
                                             <?php endforeach; ?>
                                         </select>

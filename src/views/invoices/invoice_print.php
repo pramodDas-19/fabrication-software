@@ -4,6 +4,16 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 include __DIR__ . '/../../config/db.php';
 
+$docRoot = rtrim(str_replace('\\', '/', $_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+if (basename($docRoot) === 'public' || file_exists($docRoot . '/assets/css/style.css')) {
+    $assets_path = '/assets/';
+} elseif (file_exists($docRoot . '/public/assets/css/style.css')) {
+    $assets_path = '/public/assets/';
+} else {
+    $current_dir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_FILENAME'] ?? ''));
+    $assets_path = basename($current_dir) === 'public' ? 'assets/' : '../../../public/assets/';
+}
+
 $invoice_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 if ($invoice_id <= 0) {
     die("Invalid Invoice ID.");
@@ -42,6 +52,8 @@ $items = $conn->query("
         body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #f1f5f9; margin: 0; padding: 30px; color: #1e293b; font-size: 13px; line-height: 1.5; }
         .invoice-card { max-width: 860px; margin: 0 auto; background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.08); padding: 40px; }
         .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f766e; padding-bottom: 20px; margin-bottom: 24px; }
+        .brand { display: flex; align-items: center; gap: 16px; }
+        .brand img { display: block; width: 120px; height: auto; background: #fff; border-radius: 8px; }
         .brand h1 { margin: 0; font-size: 22px; color: #0f766e; font-weight: 800; letter-spacing: -0.5px; }
         .brand p { margin: 3px 0 0; color: #64748b; font-size: 12px; }
         .doc-title { text-align: right; }
@@ -69,6 +81,13 @@ $items = $conn->query("
             .invoice-card { box-shadow: none; padding: 0; }
             .no-print { display: none; }
         }
+        @media (max-width: 640px) {
+            .header { gap: 16px; }
+            .brand { gap: 10px; }
+            .brand img { width: 80px; }
+            .brand h1 { font-size: 18px; }
+            .brand p { font-size: 11px; }
+        }
     </style>
 </head>
 <body>
@@ -81,9 +100,12 @@ $items = $conn->query("
 <div class="invoice-card">
     <div class="header">
         <div class="brand">
-            <h1>OM SAI STEEL & HARDWARE</h1>
-            <p>Dealers in MS & GI Tubes, Roofing Sheets, Structural Steel & EcoPro Panels</p>
-            <p>Contact: +91 98765 43210 | info@omsaisteel.com</p>
+            <img src="<?= htmlspecialchars($assets_path . 'img/OM SAI LOGO.jpeg') ?>" alt="OM SAI Steel & Hardware">
+            <div>
+                <h1>OM SAI STEEL & HARDWARE</h1>
+                <p>Dealers in MS & GI Tubes, Roofing Sheets, Structural Steel & EcoPro Panels</p>
+                <p>Contact: +91 98765 43210 | info@omsaisteel.com</p>
+            </div>
         </div>
         <div class="doc-title">
             <h2>TAX INVOICE</h2>

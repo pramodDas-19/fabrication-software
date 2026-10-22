@@ -287,7 +287,7 @@ if ($res) {
       </div>
       <div>
         <a href="create_invoice.php" class="btn btn-primary" style="background: linear-gradient(135deg, #1E5AA8, #ED812F); border: none; border-radius: 8px; font-weight: 600; padding: 10px 18px; box-shadow: 0 4px 12px rgba(30, 90, 168, 0.25);">
-          <i class="fas fa-plus me-1"></i> + Create Direct Invoice
+          <i class="fas fa-plus me-1"></i> Create Direct Invoice
         </a>
       </div>
     </div>
