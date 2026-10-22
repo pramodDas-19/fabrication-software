@@ -147,7 +147,8 @@ try {
 
         $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $productId AND location_code = '$storageLocation'");
         if ($chkLoc && $chkLoc->num_rows > 0) {
-            $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = DATETIME('now') WHERE product_id = $productId AND location_code = '$storageLocation'");
+            $now = date('Y-m-d H:i:s');
+            $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = '$now' WHERE product_id = $productId AND location_code = '$storageLocation'");
         } else {
             $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$storageLocation', $quantity)");
         }

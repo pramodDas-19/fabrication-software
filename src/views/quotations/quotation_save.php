@@ -142,6 +142,8 @@ try {
        Save Quotation
     ================================ */
 
+    $created_at = date('Y-m-d H:i:s');
+
     $sql = "
     INSERT INTO quotations
     (
@@ -165,7 +167,7 @@ try {
         '$discount',
         '$grand_total',
         '$created_by',
-        DATETIME('now')
+        '$created_at'
     )";
 
     if (!$conn->query($sql)) {
@@ -210,7 +212,7 @@ try {
 
         // Deduct inventory & record audit log if status is final
         if ($status === 'final') {
-            $conn->query("UPDATE products SET quantity = MAX(0, quantity - {$item['qty']}) WHERE product_id = {$item['product_id']}");
+            $conn->query("UPDATE products SET quantity = CASE WHEN quantity >= {$item['qty']} THEN quantity - {$item['qty']} ELSE 0 END WHERE product_id = {$item['product_id']}");
             $remarks = "Quotation QUO-" . time() . " Finalized";
             $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ({$item['product_id']}, 'OUT', {$item['qty']}, '$remarks')");
             
