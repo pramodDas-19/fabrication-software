@@ -65,7 +65,7 @@ $invoiceOpen  = in_array($current, ['create_invoice.php', 'invoice_list.php', 'i
     --sidebar-text-muted: #A7B3CC;
     --sidebar-accent: #F97316;        /* Orange accent, matches login button */
     --sidebar-accent-light: #FBCD8A;
-    --sidebar-active-bg: rgba(249, 115, 22, 0.14);
+    --sidebar-active-bg: var(--sidebar-bg-hover);
     --sidebar-active-border: #F97316;
 
     --font-display: 'Fraunces', Georgia, serif;
