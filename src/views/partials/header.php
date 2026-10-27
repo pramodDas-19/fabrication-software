@@ -1,5 +1,6 @@
 <?php
 if (session_status() === PHP_SESSION_NONE) session_start();
+if (!isset($conn)) include_once __DIR__ . '/../../config/db.php';
 $role = isset($_SESSION['user']['role']) ? $_SESSION['user']['role'] : '';
 
 if (!isset($assets_path)) {
@@ -23,6 +24,27 @@ if (!isset($assets_path)) {
         $view_path   = $is_public ? '../src/views/' : '../';
     }
 }
+
+    if (isset($_SESSION['user']['id']) && isset($conn)) {
+      $sessionUserId = (int)$_SESSION['user']['id'];
+      $statusCheck = $conn->prepare('SELECT status FROM users WHERE id = ?');
+      $statusCheck->bind_param('i', $sessionUserId);
+      $statusCheck->execute();
+      $statusResult = $statusCheck->get_result();
+      $sessionUser = $statusResult ? $statusResult->fetch_assoc() : null;
+      $sessionUserIsActive = $sessionUser && in_array(strtolower(trim((string)($sessionUser['status'] ?? ''))), ['1', 'active', 'enabled'], true);
+      $scriptName = basename(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ($_SERVER['SCRIPT_FILENAME'] ?? ''));
+      $isOwnUserEdit = $scriptName === 'useredit.php'
+        && (int)($_GET['id'] ?? 0) === $sessionUserId;
+
+      if (!$sessionUserIsActive && !$isOwnUserEdit) {
+        session_unset();
+        session_destroy();
+        $loginPath = str_replace('index.php', 'login.php', $index_path ?? '../../../public/index.php');
+        header('Location: ' . $loginPath . '?disabled=1');
+        exit;
+      }
+    }
 ?>
 <style>
   /* ============================================================

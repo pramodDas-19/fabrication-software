@@ -152,6 +152,7 @@ class SQLiteDB extends mysqli {
             "CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT,
+                user_code TEXT UNIQUE,
                 email TEXT UNIQUE,
                 password TEXT,
                 role TEXT,
@@ -487,6 +488,37 @@ class SQLiteDB extends mysqli {
         // Seed default admin user
         try {
             $this->pdo->exec("INSERT OR IGNORE INTO users (name, email, password, role) VALUES ('Admin', 'admin@example.com', '0192023a7bbd73250516f069df18b500', 'admin')");
+        } catch (PDOException $e) {
+            $this->setError($e->getMessage());
+        }
+
+        // Add and backfill stable user codes for existing accounts.
+        try {
+            $userCols = $this->pdo->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingUserCols = array_column($userCols, 'name');
+            if (!in_array('user_code', $existingUserCols, true)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN user_code TEXT");
+            }
+
+            $users = $this->pdo->query("SELECT id, name, user_code FROM users ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
+            $usedCodes = [];
+            $updateUserCode = $this->pdo->prepare("UPDATE users SET user_code = ? WHERE id = ?");
+            foreach ($users as $user) {
+                $userCode = trim((string)($user['user_code'] ?? ''));
+                if ($userCode === '' || isset($usedCodes[strtolower($userCode)])) {
+                    $nameCode = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)($user['name'] ?? '')));
+                    $baseCode = substr($nameCode, 0, 3) ?: 'usr';
+                    $userCode = $baseCode;
+                    $suffix = 2;
+                    while (isset($usedCodes[strtolower($userCode)])) {
+                        $userCode = $baseCode . $suffix;
+                        $suffix++;
+                    }
+                    $updateUserCode->execute([$userCode, (int)$user['id']]);
+                }
+                $usedCodes[strtolower($userCode)] = true;
+            }
+            $this->pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_user_code ON users(user_code)");
         } catch (PDOException $e) {
             $this->setError($e->getMessage());
         }

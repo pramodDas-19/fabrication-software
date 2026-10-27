@@ -19,9 +19,13 @@ if( isset($_POST['login'])  ) {
 
             if ($result->num_rows === 1) {
                 $user = $result->fetch_assoc();
-                $_SESSION['user'] = $user;
-                header("Location: index.php");
-                exit;
+                $userStatus = strtolower(trim((string)($user['status'] ?? '')));
+                if (in_array($userStatus, ['1', 'active', 'enabled'], true)) {
+                    $_SESSION['user'] = $user;
+                    header("Location: index.php");
+                    exit;
+                }
+                $error = "This account is disabled. Contact an administrator.";
             } else {
                 $error = "Invalid email or password.";
             }

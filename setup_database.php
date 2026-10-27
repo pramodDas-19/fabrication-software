@@ -6,6 +6,7 @@ $tables = [
     "CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT,
+        user_code TEXT UNIQUE,
         email TEXT UNIQUE,
         password TEXT,
         role TEXT,

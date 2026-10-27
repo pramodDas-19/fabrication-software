@@ -14,22 +14,22 @@ if (!isset($_SESSION['user'])) {
 $categoryId    = (int)($_GET['category_id'] ?? 0);
 $subcategoryId = isset($_GET['subcategory_id']) && $_GET['subcategory_id'] !== '' ? (int)$_GET['subcategory_id'] : 0;
 
-if ($categoryId <= 0) {
-    echo json_encode(['status' => 'error', 'message' => 'Category is required.']);
-    exit;
-}
+$sql = "SELECT p.product_id, p.product_name, p.calculation_mode, p.weight,
+               COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS size,
+               p.rate, p.quantity, p.location_code, p.brand_name,
+               p.category_id, c.category_name,
+               p.subcategory_id, s.subcategory_name
+        FROM products p
+        LEFT JOIN categories c ON c.category_id = p.category_id
+        LEFT JOIN subcategories s ON s.subcategory_id = p.subcategory_id";
 
-if ($subcategoryId > 0) {
-    $sql = "SELECT product_id, product_name, calculation_mode, weight, COALESCE(NULLIF(size, ''), standard_size, '') AS size, rate, quantity, location_code, brand_name
-            FROM products
-            WHERE category_id = $categoryId AND subcategory_id = $subcategoryId
-            ORDER BY product_name ASC";
-} else {
-    $sql = "SELECT product_id, product_name, calculation_mode, weight, COALESCE(NULLIF(size, ''), standard_size, '') AS size, rate, quantity, location_code, brand_name
-            FROM products
-            WHERE category_id = $categoryId
-            ORDER BY product_name ASC";
+if ($categoryId > 0) {
+    $sql .= " WHERE p.category_id = $categoryId";
+    if ($subcategoryId > 0) {
+        $sql .= " AND p.subcategory_id = $subcategoryId";
+    }
 }
+$sql .= " ORDER BY p.product_name ASC";
 
 $result = $conn->query($sql);
 $products = [];
@@ -44,7 +44,11 @@ if ($result) {
             'rate' => (float)$row['rate'],
             'stock' => (int)$row['quantity'],
             'location' => $row['location_code'] ?? '',
-            'brand' => $row['brand_name'] ?? ''
+            'brand' => $row['brand_name'] ?? '',
+            'category_id' => (int)($row['category_id'] ?? 0),
+            'category' => $row['category_name'] ?? '',
+            'subcategory_id' => (int)($row['subcategory_id'] ?? 0),
+            'subcategory' => $row['subcategory_name'] ?? ''
         ];
     }
 } else {

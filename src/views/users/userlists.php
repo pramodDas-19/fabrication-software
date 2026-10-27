@@ -14,13 +14,40 @@ if ($_SESSION['user']['role'] !== 'admin') {
     exit;
 }
 
-$role = $_SESSION['user']['role'];
 $query = "SELECT * FROM users ORDER BY id DESC";
 $result = $conn->query($query);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php';?>
+<link rel="stylesheet" href="<?= $assets_path ?>css/premium-tables.css">
+<style>
+    .user-list-card { overflow: hidden; }
+    .user-list-wrap { max-width: 100%; overflow-x: hidden; }
+    .user-list-table { width: 100% !important; min-width: 0 !important; margin: 0; table-layout: fixed; }
+    .user-list-table th, .user-list-table td { min-width: 0; padding: 10px 7px !important; white-space: normal; overflow-wrap: anywhere; }
+    .user-list-table th { font-size: 10px !important; }
+    .user-list-table th:nth-child(1) { width: 7%; }
+    .user-list-table th:nth-child(2) { width: 14%; }
+    .user-list-table th:nth-child(3) { width: 9%; }
+    .user-list-table th:nth-child(4) { width: 20%; }
+    .user-list-table th:nth-child(5) { width: 13%; }
+    .user-list-table th:nth-child(6) { width: 17%; }
+    .user-list-table th:nth-child(7) { width: 10%; }
+    .user-list-table th:nth-child(8) { width: 10%; }
+    .user-list-table td:first-child { color: #5B6479; text-align: center; }
+    .user-list-table td:last-child { white-space: nowrap; }
+    .user-list-table td:last-child a { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; transition: .15s; }
+    .user-list-table td:last-child a:hover { background: #FFF1E6; }
+    @media (max-width: 767px) {
+        .user-list-card .card-body { padding: 10px; }
+        .user-list-table th, .user-list-table td { padding: 7px 3px !important; font-size: 10px !important; }
+        .user-list-table th { font-size: 8px !important; }
+        .user-list-table td:last-child a { width: 22px; height: 24px; }
+        .user-list-table td:last-child a img { max-width: 14px; }
+        .user-list-table .badges { white-space: normal; font-size: 9px; }
+    }
+</style>
 <body>
 <div id="global-loader">
 <div class="whirly-loader"> </div>
@@ -44,291 +71,56 @@ $result = $conn->query($query);
 </div>
 </div>
 
-<div class="card">
+<div class="card user-list-card">
 <div class="card-body">
-<div class="table-top">
-<div class="search-set">
-<div class="search-path">
-<a class="btn btn-filter" id="filter_search">
-<img src="<?= $assets_path ?>img/icons/filter.svg" alt="img">
-<span><img src="<?= $assets_path ?>img/icons/closes.svg" alt="img"></span>
-</a>
-</div>
-<div class="search-input">
-<a class="btn btn-searchset"><img src="<?= $assets_path ?>img/icons/search-white.svg" alt="img"></a>
-</div>
-</div>
-<div class="wordset">
-<ul>
-<li>
-<a data-bs-toggle="tooltip" data-bs-placement="top" title="pdf"><img src="<?= $assets_path ?>img/icons/pdf.svg" alt="img"></a>
-</li>
-<li>
-<a data-bs-toggle="tooltip" data-bs-placement="top" title="excel"><img src="<?= $assets_path ?>img/icons/excel.svg" alt="img"></a>
-</li>
-<li>
-<a data-bs-toggle="tooltip" data-bs-placement="top" title="print"><img src="<?= $assets_path ?>img/icons/printer.svg" alt="img"></a>
-</li>
-</ul>
-</div>
-</div>
-
-<div class="card" id="filter_inputs">
-<div class="card-body pb-0">
-<div class="row">
-<div class="col-lg-2 col-sm-6 col-12">
-<div class="form-group">
-<input type="text" placeholder="Enter User Name">
-</div>
-</div>
-<div class="col-lg-2 col-sm-6 col-12">
-<div class="form-group">
-<input type="text" placeholder="Enter Phone">
-</div>
-</div>
-<div class="col-lg-2 col-sm-6 col-12">
-<div class="form-group">
-<input type="text" placeholder="Enter Email">
-</div>
-</div>
-<div class="col-lg-2 col-sm-6 col-12">
-<div class="form-group">
-<input type="text" class="datetimepicker cal-icon" placeholder="Choose Date">
-</div>
-</div>
-<div class="col-lg-2 col-sm-6 col-12">
-<div class="form-group">
-<select class="select">
-<option>Disable</option>
-<option>Enable</option>
-</select>
-</div>
-</div>
-<div class="col-lg-1 col-sm-6 col-12 ms-auto">
-<div class="form-group">
-<a class="btn btn-filters ms-auto"><img src="<?= $assets_path ?>img/icons/search-whites.svg" alt="img"></a>
-</div>
-</div>
-</div>
-</div>
-</div>
-
-<div class="table-responsive">
-  <table class="table datanew">
-            <thead>
-              <tr>
-                <th><input type="checkbox"></th>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Created On</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              <?php while ($row = $result->fetch_assoc()) { ?>
-                <tr>
-                  <td><input type="checkbox"></td>
-                  <td><?= htmlspecialchars($row['name']) ?></td>
-                  <td><?= htmlspecialchars($row['email']) ?></td>
-                  <td><?= htmlspecialchars($row['role']) ?></td>
-                  <td><?= date('d-m-Y H:i', strtotime($row['created_at'])) ?></td>
-                  <td>
-                    <?php if ($row['status'] == 1): ?>
-                      <span class="bg-lightgreen badges">Active</span>
-                    <?php else: ?>
-                      <span class="bg-lightred badges">Disabled</span>
-                    <?php endif; ?>
-                  </td>
-                  <td>
-                    <a class="me-2" href="useredit.php?id=<?= $row['id'] ?>"><img src="<?= $assets_path ?>img/icons/edit.svg" alt="Edit"></a>
-                    <a class="me-2 confirm-delete" href="userdelete.php?id=<?= $row['id'] ?>"><img src="<?= $assets_path ?>img/icons/delete.svg" alt="Delete"></a>
-                  </td>
-                </tr>
-              <?php } ?>
-            </tbody>
-          </table>
-</div>
-</div>
-</div>
-
-</div>
-</div>
-</div>
-
-
-<div class="modal fade" id="showpayment" tabindex="-1" aria-labelledby="showpayment" aria-hidden="true">
-<div class="modal-dialog modal-lg">
-<div class="modal-content">
-<div class="modal-header">
-<h5 class="modal-title">Show Payments</h5>
-<button type="button" class="close" data-bs-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
-</div>
-<div class="modal-body">
-<div class="table-responsive">
-<table class="table">
+<div class="table-responsive user-list-wrap">
+<table class="table datanew user-list-table">
 <thead>
 <tr>
-<th>Date</th>
-<th>Reference</th>
-<th>Amount	</th>
-<th>Paid By	</th>
-<th>Paid By	</th>
+    <th>Sr. No.</th>
+    <th>Name</th>
+    <th>User Code</th>
+    <th>Email</th>
+    <th>Role</th>
+    <th>Created On</th>
+    <th>Status</th>
+    <th>Action</th>
 </tr>
 </thead>
 <tbody>
-<tr class="bor-b1">
-<td>2022-03-07	</td>
-<td>INV/SL0101</td>
-<td>$ 1500.00	</td>
-<td>Cash</td>
-<td>
-<a class="me-2" href="javascript:void(0);">
-<img src="<?= $assets_path ?>img/icons/printer.svg" alt="img">
-</a>
-<a class="me-2" href="javascript:void(0);" data-bs-target="#editpayment" data-bs-toggle="modal" data-bs-dismiss="modal">
-<img src="<?= $assets_path ?>img/icons/edit.svg" alt="img">
-</a>
-<a class="me-2 confirm-text" href="javascript:void(0);">
-<img src="<?= $assets_path ?>img/icons/delete.svg" alt="img">
-</a>
-</td>
+<?php if (!$result || $result->num_rows === 0): ?>
+<tr><td colspan="8" class="pt-empty">No users found.</td></tr>
+<?php else: $serialNumber = 1; while ($row = $result->fetch_assoc()): ?>
+<tr>
+    <td><?= $serialNumber++ ?></td>
+    <td><?= htmlspecialchars($row['name'] ?? '') ?></td>
+    <td><?= htmlspecialchars($row['user_code'] ?? '') ?></td>
+    <td><?= htmlspecialchars($row['email'] ?? '') ?></td>
+    <td><?= htmlspecialchars(ucwords(str_replace('_', ' ', $row['role'] ?? ''))) ?></td>
+    <td><?= !empty($row['created_at']) ? date('d-m-Y H:i', strtotime($row['created_at'])) : '' ?></td>
+    <td>
+        <?php if (in_array(strtolower((string)($row['status'] ?? '')), ['1', 'active', 'enabled'], true)): ?>
+            <span class="bg-lightgreen badges">Active</span>
+        <?php else: ?>
+            <span class="bg-lightred badges">Disabled</span>
+        <?php endif; ?>
+    </td>
+    <td>
+        <a href="useredit.php?id=<?= (int)$row['id'] ?>" title="Edit" aria-label="Edit user">
+            <img src="<?= $assets_path ?>img/icons/edit.svg" alt="">
+        </a>
+        <a href="userdelete.php?id=<?= (int)$row['id'] ?>" onclick="return confirm('Delete this user? This action cannot be undone.');" title="Delete" aria-label="Delete user">
+            <img src="<?= $assets_path ?>img/icons/delete.svg" alt="">
+        </a>
+    </td>
 </tr>
+<?php endwhile; endif; ?>
 </tbody>
 </table>
 </div>
 </div>
 </div>
-</div>
-</div>
 
-
-<div class="modal fade" id="createpayment" tabindex="-1" aria-labelledby="createpayment" aria-hidden="true">
-<div class="modal-dialog modal-lg">
-<div class="modal-content">
-<div class="modal-header">
-<h5 class="modal-title">Create Payment</h5>
-<button type="button" class="close" data-bs-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
-</div>
-<div class="modal-body">
-<div class="row">
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Customer</label>
-<div class="input-group">
-<input type="text" value="2022-03-07" class="datetimepicker">
-<a class="scanner-set input-group-text">
-<img src="../../../public/assets/img/icons/datepicker.svg" alt="img">
-</a>
-</div>
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Reference</label>
-<input type="text" value="INV/SL0101">
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Received Amount</label>
-<input type="text" value="1500.00">
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Paying Amount</label>
-<input type="text" value="1500.00">
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Payment type</label>
-<select class="select">
-<option>Cash</option>
-<option>Online</option>
-<option>Inprogress</option>
-</select>
-</div>
-</div>
-<div class="col-lg-12">
-<div class="form-group">
-<label>Note</label>
-<textarea class="form-control"></textarea>
-</div>
-</div>
-</div>
-</div>
-<div class="modal-footer">
-<button type="button" class="btn btn-submit">Submit</button>
-<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-</div>
-</div>
-</div>
-</div>
-
-
-<div class="modal fade" id="editpayment" tabindex="-1" aria-labelledby="editpayment" aria-hidden="true">
-<div class="modal-dialog modal-lg">
-<div class="modal-content">
-<div class="modal-header">
-<h5 class="modal-title">Edit Payment</h5>
-<button type="button" class="close" data-bs-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
-</div>
-<div class="modal-body">
-<div class="row">
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Customer</label>
-<div class="input-group">
-<input type="text" value="2022-03-07" class="datetimepicker">
-<a class="scanner-set input-group-text">
-<img src="../../../public/assets/img/icons/datepicker.svg" alt="img">
-</a>
-</div>
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Reference</label>
-<input type="text" value="INV/SL0101">
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Received Amount</label>
-<input type="text" value="1500.00">
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Paying Amount</label>
-<input type="text" value="1500.00">
-</div>
-</div>
-<div class="col-lg-6 col-sm-12 col-12">
-<div class="form-group">
-<label>Payment type</label>
-<select class="select">
-<option>Cash</option>
-<option>Online</option>
-<option>Inprogress</option>
-</select>
-</div>
-</div>
-<div class="col-lg-12">
-<div class="form-group">
-<label>Note</label>
-<textarea class="form-control"></textarea>
-</div>
-</div>
-</div>
-</div>
-<div class="modal-footer">
-<button type="button" class="btn btn-submit">Submit</button>
-<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-</div>
 </div>
 </div>
 </div>

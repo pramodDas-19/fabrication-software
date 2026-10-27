@@ -34,3 +34,33 @@ if ($conn->connect_error) {
     die('Database connection failed: ' . $conn->connect_error);
 }
 $conn->set_charset('utf8mb4');
+
+$userCodeColumn = $conn->query("SHOW COLUMNS FROM users LIKE 'user_code'");
+if ($userCodeColumn && $userCodeColumn->num_rows === 0) {
+    $conn->query("ALTER TABLE users ADD COLUMN user_code VARCHAR(32) NULL");
+}
+
+$userRows = $conn->query("SELECT id, name, user_code FROM users ORDER BY id ASC");
+$usedCodes = [];
+$updateUserCode = $conn->prepare("UPDATE users SET user_code = ? WHERE id = ?");
+while ($user = $userRows->fetch_assoc()) {
+    $userCode = trim((string)($user['user_code'] ?? ''));
+    if ($userCode === '' || isset($usedCodes[strtolower($userCode)])) {
+        $nameCode = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)($user['name'] ?? '')));
+        $baseCode = substr($nameCode, 0, 3) ?: 'usr';
+        $userCode = $baseCode;
+        $suffix = 2;
+        while (isset($usedCodes[strtolower($userCode)])) {
+            $userCode = $baseCode . $suffix;
+            $suffix++;
+        }
+        $updateUserCode->bind_param("si", $userCode, $user['id']);
+        $updateUserCode->execute();
+    }
+    $usedCodes[strtolower($userCode)] = true;
+}
+
+$userCodeIndex = $conn->query("SHOW INDEX FROM users WHERE Key_name = 'idx_users_user_code'");
+if ($userCodeIndex && $userCodeIndex->num_rows === 0) {
+    $conn->query("CREATE UNIQUE INDEX idx_users_user_code ON users(user_code)");
+}

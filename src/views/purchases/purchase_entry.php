@@ -157,7 +157,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
     .form-row {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(2, 1fr);
         gap: 20px;
         margin-bottom: 20px;
     }
@@ -455,17 +455,18 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                                 </button>
                             </div>
                         </div>
+                        
+                    </div>
+                    <div class="form-row">
                         <div class="form-group">
                             <label>Invoice Date <span class="required">*</span></label>
                             <input type="date" name="invoice_date" class="form-control" required value="<?= date('Y-m-d') ?>">
                         </div>
-                    </div>
-                    <div class="form-row">
                         <div class="form-group">
                             <label>Invoice Total Amount (₹) <span class="required">*</span></label>
                             <input type="number" step="0.01" name="invoice_total" id="invoiceTotalInput" class="form-control" required placeholder="Auto-calculated from products added or enter total">
                         </div>
-                        <div class="form-group">
+                        <!--<div class="form-group">
                             <label>Payment Terms</label>
                             <select name="payment_terms" class="form-control">
                                 <option value="credit_30" selected>Credit 30 Days</option>
@@ -478,9 +479,9 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         <div class="form-group">
                             <label>Due Date</label>
                             <input type="date" name="due_date" class="form-control" value="<?= date('Y-m-d', strtotime('+30 days')) ?>">
-                        </div>
+                        </div>-->
                     </div>
-                    <div class="form-row">
+                    <!--<div class="form-row">
                         <div class="form-group">
                             <label>GST/Tax (%)</label>
                             <input type="number" step="0.01" name="tax_rate" class="form-control" value="18" placeholder="18">
@@ -493,18 +494,19 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                             <label>Net Amount (₹)</label>
                             <input type="number" step="0.01" name="net_amount" class="form-control" readonly placeholder="Auto-calculated">
                         </div>
-                    </div>
+                    </div>-->
                     <div class="form-row span-2">
                         <div class="form-group">
                             <label>Delivery Details <span class="required">*</span></label>
                             <textarea name="delivery_details" class="form-control" required placeholder="e.g., Material unloaded safely in yard">Material unloaded and inspected at primary warehouse.</textarea>
                         </div>
-                    </div>
-                    <div class="form-row">
                         <div class="form-group">
                             <label>Driver Name <span class="required">*</span></label>
                             <input type="text" name="driver_name" class="form-control" required value="Warehouse Logistics Driver">
                         </div>
+                    </div>
+                    <div class="form-row">
+                        
                         <div class="form-group">
                             <label>Vehicle Number <span class="required">*</span></label>
                             <input type="text" name="vehicle_number" class="form-control" required placeholder="e.g., MH-12-AB-1234" value="MH-12-TRUCK-01">
@@ -526,32 +528,26 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
             <div class="form-card">
                 <div class="form-card-header">
                     <h3>Step 2: Add Products to Invoice</h3>
-                    <p>Add products one at a time from any category / sub-category. Add as many as were received in this shipment.</p>
+                            <p>Select each product directly. Its category and sub-category will fill in automatically.</p>
                 </div>
                 <div class="form-card-body">
                     <div class="line-item-card">
                         <div class="form-row span-3">
                             <div class="form-group">
-                                <label>Category <span class="required">*</span></label>
-                                <select id="lineCategory" class="form-control">
-                                    <option value="">Loading categories…</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="form-row span-3" id="lineSubcategoryRow" style="display:none;">
-                            <div class="form-group">
-                                <label>Sub-Category <span class="required">*</span></label>
-                                <select id="lineSubcategory" class="form-control">
-                                    <option value="">Select sub-category</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="form-row span-3">
-                            <div class="form-group">
                                 <label>Product <span class="required">*</span></label>
                                 <select id="lineProduct" class="form-control">
-                                    <option value="">Select category first</option>
+                                    <option value="">Loading products…</option>
                                 </select>
+                            </div>
+                        </div>
+                        <div class="form-row span-2">
+                            <div class="form-group">
+                                <label>Category</label>
+                                <input type="text" id="lineCategory" class="form-control" readonly placeholder="Auto-filled from product">
+                            </div>
+                            <div class="form-group">
+                                <label>Sub-Category</label>
+                                <input type="text" id="lineSubcategory" class="form-control" readonly placeholder="Auto-filled from product">
                             </div>
                         </div>
                         <div class="line-item-info" id="lineProductInfo" style="display:none;"></div>
@@ -648,14 +644,14 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                                 <span class="summary-label">Invoice Total:</span>
                                 <span class="summary-value" id="summaryInvoiceTotal"></span>
                             </div>
-                            <div class="summary-item">
+                            <!--<div class="summary-item">
                                 <span class="summary-label">Payment Terms:</span>
                                 <span class="summary-value" id="summaryPaymentTerms"></span>
                             </div>
                             <div class="summary-item">
                                 <span class="summary-label">Net Amount:</span>
                                 <span class="summary-value" id="summaryNetAmount"></span>
-                            </div>
+                            </div>-->
                         </div>
 
                         <!-- Product Details -->
@@ -745,9 +741,9 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 <script>
 let currentStep = 1;
 const totalSteps = 4;
-let categoriesData = [];
 let locationsData = [];
 let lineProductsMap = {};
+let lineProducts = [];
 let purchaseItems = [];
 
 function generateNewInvoiceNo() {
@@ -793,47 +789,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (taxRate) taxRate.addEventListener('input', calculateNetAmount);
     if (discount) discount.addEventListener('input', calculateNetAmount);
 
-    loadCategories();
+    loadLineProducts();
     loadLocations();
     renderItemsTable();
 
-    document.getElementById('lineCategory').addEventListener('change', function() {
-        const catId = this.value;
-        const cat = categoriesData.find(c => String(c.id) === String(catId));
-        const subs = cat ? (cat.subcategories || []) : [];
-        const subRow = document.getElementById('lineSubcategoryRow');
-        const subSel = document.getElementById('lineSubcategory');
-
-        resetProductSelection();
-
-        if (subs.length > 0) {
-            subRow.style.display = '';
-            subSel.innerHTML = '<option value="">Select sub-category</option>' +
-                subs.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
-            document.getElementById('lineProduct').innerHTML = '<option value="">Select sub-category first</option>';
-        } else {
-            subRow.style.display = 'none';
-            subSel.innerHTML = '';
-            if (catId) {
-                loadLineProducts(catId, '');
-            } else {
-                document.getElementById('lineProduct').innerHTML = '<option value="">Select category first</option>';
-            }
-        }
-    });
-
-    document.getElementById('lineSubcategory').addEventListener('change', function() {
-        const catId = document.getElementById('lineCategory').value;
-        resetProductSelection();
-        if (this.value) {
-            loadLineProducts(catId, this.value);
-        } else {
-            document.getElementById('lineProduct').innerHTML = '<option value="">Select sub-category first</option>';
-        }
-    });
-
     document.getElementById('lineProduct').addEventListener('change', function() {
         const prod = lineProductsMap[this.value];
+        const categoryInput = document.getElementById('lineCategory');
+        const subcategoryInput = document.getElementById('lineSubcategory');
         const qtyInput = document.getElementById('lineQuantity');
         const weightInput = document.getElementById('lineWeight');
         const costInput = document.getElementById('lineCost');
@@ -847,6 +810,8 @@ document.addEventListener('DOMContentLoaded', function() {
         costInput.value = '';
 
         if (!prod) {
+            categoryInput.value = '';
+            subcategoryInput.value = '';
             infoBox.style.display = 'none';
             qtyInput.disabled = true;
             weightInput.disabled = true;
@@ -855,6 +820,8 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
+        categoryInput.value = prod.category || '';
+        subcategoryInput.value = prod.subcategory || '';
         infoBox.style.display = '';
         infoBox.innerHTML = `<strong>${escapeHtml(prod.mode || 'Not specified')}</strong> &middot; Current Stock: ${prod.stock} pcs &middot; Current Rate: ₹${(parseFloat(prod.rate) || 0).toFixed(2)}/unit` +
             (prod.location ? ` &middot; Home Location: <strong>${escapeHtml(prod.location)}</strong>` : '');
@@ -911,37 +878,18 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-function loadCategories() {
-    fetch('/api/get_categories.php')
-        .then(r => r.json())
-        .then(res => {
-            categoriesData = (res.status === 'success') ? (res.data || []) : [];
-            const sel = document.getElementById('lineCategory');
-            if (categoriesData.length === 0) {
-                sel.innerHTML = '<option value="">No categories yet. Add one via the Categories page first.</option>';
-                return;
-            }
-            sel.innerHTML = '<option value="">Select category</option>' +
-                categoriesData.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
-        });
-}
-
-function loadLineProducts(categoryId, subcategoryId) {
+function loadLineProducts() {
     const sel = document.getElementById('lineProduct');
     sel.innerHTML = '<option value="">Loading products…</option>';
 
-    let url = '/api/get_products_by_category.php?category_id=' + encodeURIComponent(categoryId);
-    if (subcategoryId) {
-        url += '&subcategory_id=' + encodeURIComponent(subcategoryId);
-    }
-
-    fetch(url).then(r => r.json()).then(res => {
+    fetch('/api/get_products_by_category.php').then(r => r.json()).then(res => {
         const prods = (res.status === 'success') ? (res.data || []) : [];
+        lineProducts = prods;
         lineProductsMap = {};
         prods.forEach(p => { lineProductsMap[p.id] = p; });
 
         if (prods.length === 0) {
-            sel.innerHTML = '<option value="">No products found here yet.</option>';
+            sel.innerHTML = '<option value="">No products available.</option>';
             return;
         }
         sel.innerHTML = '<option value="">Select product</option>' +
@@ -966,7 +914,10 @@ function loadLocations() {
 
 function resetProductSelection() {
     const prodSel = document.getElementById('lineProduct');
-    prodSel.innerHTML = '<option value="">Select product</option>';
+    prodSel.innerHTML = '<option value="">Select product</option>' +
+        lineProducts.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.size ? ' - ' + escapeHtml(p.size) : ''} (Stock: ${p.stock})</option>`).join('');
+    document.getElementById('lineCategory').value = '';
+    document.getElementById('lineSubcategory').value = '';
     document.getElementById('lineProductInfo').style.display = 'none';
     ['lineQuantity', 'lineWeight', 'lineCost'].forEach(id => {
         const el = document.getElementById(id);
@@ -990,14 +941,14 @@ function addLineItem() {
     const locSel = document.getElementById('lineLocation');
     const notes = document.getElementById('lineNotes').value.trim();
 
-    if (!catSel.value) { alert('Please select a category.'); return; }
     if (!prod) { alert('Please select a product.'); return; }
+    if (!catSel.value) { alert('The selected product has no category assigned.'); return; }
     if (qty <= 0) { alert('Please enter a valid quantity.'); return; }
     if (cost <= 0) { alert('Please enter a valid total cost.'); return; }
     if (!locSel.value) { alert('Please select a storage location.'); return; }
 
-    const catName = catSel.options[catSel.selectedIndex].textContent;
-    const subName = subSel.value ? subSel.options[subSel.selectedIndex].textContent : '';
+    const catName = catSel.value;
+    const subName = subSel.value;
     const locCode = locSel.value;
 
     purchaseItems.push({
@@ -1019,13 +970,9 @@ function addLineItem() {
     showLineAddedMessage(prod.name);
 
     // Reset the line builder for the next product
-    catSel.value = '';
-    document.getElementById('lineSubcategoryRow').style.display = 'none';
-    subSel.innerHTML = '';
     resetProductSelection();
-    prodSel.innerHTML = '<option value="">Select category first</option>';
     document.getElementById('lineNotes').value = '';
-    catSel.focus();
+    prodSel.focus();
 }
 
 let lineAddedMsgTimer = null;
@@ -1071,6 +1018,7 @@ function renderItemsTable() {
     document.getElementById('totalsQty').textContent = totalQty;
     document.getElementById('totalsWeight').textContent = totalWeight.toFixed(2);
     document.getElementById('totalsCost').textContent = '₹' + totalCost.toFixed(2);
+    renderSummaryItems();
 }
 
 function updateAutoInvoiceTotal() {
@@ -1132,6 +1080,29 @@ function updateStepDisplays() {
     }
 }
 
+function renderSummaryItems() {
+    document.getElementById('summaryItemsCount').textContent = purchaseItems.length;
+    document.getElementById('summaryItemsBody').innerHTML = purchaseItems.length
+        ? purchaseItems.map(item => `
+            <tr>
+                <td>${escapeHtml(item.product_name)}</td>
+                <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
+                <td>${item.quantity}</td>
+                <td>${item.weight.toFixed(2)} kg</td>
+                <td>₹${item.cost.toFixed(2)}</td>
+                <td>${escapeHtml(item.location)}</td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="6" style="text-align:center; color:#6c757d;">No products added yet.</td></tr>';
+
+    const totalQty = purchaseItems.reduce((sum, item) => sum + item.quantity, 0);
+    const totalWeight = purchaseItems.reduce((sum, item) => sum + item.weight, 0);
+    const totalCost = purchaseItems.reduce((sum, item) => sum + item.cost, 0);
+    document.getElementById('summaryTotalQty').textContent = totalQty;
+    document.getElementById('summaryTotalWeight').textContent = totalWeight.toFixed(2) + ' kg';
+    document.getElementById('summaryTotalCost').textContent = '₹' + totalCost.toFixed(2);
+}
+
 function updateSummary() {
     document.getElementById('summarySupplier').textContent = document.querySelector('input[name="supplier_name"]').value;
     document.getElementById('summaryInvoice').textContent = document.querySelector('input[name="invoice_number"]').value;
@@ -1149,24 +1120,7 @@ function updateSummary() {
     document.getElementById('summaryPaymentTerms').textContent = paymentTermsText[paymentTerms] || 'N/A';
     document.getElementById('summaryNetAmount').textContent = '₹' + document.querySelector('input[name="net_amount"]').value;
 
-    document.getElementById('summaryItemsCount').textContent = purchaseItems.length;
-    document.getElementById('summaryItemsBody').innerHTML = purchaseItems.map(item => `
-        <tr>
-            <td>${escapeHtml(item.product_name)}</td>
-            <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
-            <td>${item.quantity}</td>
-            <td>${item.weight.toFixed(2)} kg</td>
-            <td>₹${item.cost.toFixed(2)}</td>
-            <td>${escapeHtml(item.location)}</td>
-        </tr>
-    `).join('');
-
-    const totalQty = purchaseItems.reduce((s, i) => s + i.quantity, 0);
-    const totalWeight = purchaseItems.reduce((s, i) => s + i.weight, 0);
-    const totalCost = purchaseItems.reduce((s, i) => s + i.cost, 0);
-    document.getElementById('summaryTotalQty').textContent = totalQty;
-    document.getElementById('summaryTotalWeight').textContent = totalWeight.toFixed(2) + ' kg';
-    document.getElementById('summaryTotalCost').textContent = '₹' + totalCost.toFixed(2);
+    renderSummaryItems();
 }
 
 function savePurchaseEntry() {
@@ -1225,10 +1179,6 @@ function resetForm() {
     document.getElementById('step1').classList.add('active');
     document.getElementById('step1-indicator').classList.add('active');
 
-    document.getElementById('lineCategory').value = '';
-    document.getElementById('lineSubcategoryRow').style.display = 'none';
-    document.getElementById('lineSubcategory').innerHTML = '';
-    document.getElementById('lineProduct').innerHTML = '<option value="">Select category first</option>';
     resetProductSelection();
     document.getElementById('lineNotes').value = '';
 
