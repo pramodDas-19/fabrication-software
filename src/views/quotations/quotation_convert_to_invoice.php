@@ -42,7 +42,8 @@ try {
 
     $customerId      = (int)$quotation['customer_id'];
     $totalAmount     = (float)$quotation['total_amount'];
-    $marginPercent   = (float)$quotation['margin_percent'];
+    $marginPercent   = (float)($quotation['margin_percent'] ?? 0);
+    $transportCharges = (float)($quotation['transport_charges'] ?? 0);
     $discountPercent = (float)$quotation['discount_percent'];
     $grandTotal      = (float)$quotation['grand_total'];
     $notes           = $conn->real_escape_string($quotation['notes'] ?? '');
@@ -59,12 +60,12 @@ try {
     $insertInvoiceSql = "
         INSERT INTO sales_invoices (
             invoice_number, quotation_id, customer_id, invoice_date, due_date,
-            total_amount, margin_percent, discount_percent, grand_total,
-            payment_status, payment_method, notes, status, created_by
+            total_amount, margin_percent, discount_percent, transport_charges, grand_total,
+            payment_status, delivery_status, payment_method, notes, status, created_by
         ) VALUES (
             '$invoiceNumber', $quotationId, $customerId, '$invoiceDate', '$dueDate',
-            $totalAmount, $marginPercent, $discountPercent, $grandTotal,
-            'unpaid', 'cash', '$notes', 'active', $createdBy
+            $totalAmount, $marginPercent, $discountPercent, $transportCharges, $grandTotal,
+            'unpaid', 'pending', 'cash', '$notes', 'active', $createdBy
         )
     ";
 

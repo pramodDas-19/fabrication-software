@@ -31,6 +31,7 @@ try {
     }
 
     $margin   = isset($_POST['margin']) ? floatval($_POST['margin']) : 0;
+    $transport_charges = isset($_POST['transport_charges']) ? floatval($_POST['transport_charges']) : 0;
     $discount = isset($_POST['discount']) ? floatval($_POST['discount']) : 0;
 
     $status = isset($_POST['save_final']) ? 'final' : 'draft';
@@ -136,13 +137,16 @@ try {
 
     $margin_amount   = $items_subtotal * ($margin / 100);
     $discount_amount = $items_subtotal * ($discount / 100);
-    $grand_total     = $items_subtotal + $margin_amount - $discount_amount;
+    $grand_total     = $items_subtotal + $transport_charges + $margin_amount - $discount_amount;
 
     /* ===============================
-       Save Quotation
+       Save Quotation (with Employee ID)
     ================================ */
 
     $created_at = date('Y-m-d H:i:s');
+    $empId = (int)($_SESSION['user']['id'] ?? 1);
+    $empCode = !empty($_SESSION['user']['user_code']) ? strtoupper(trim($_SESSION['user']['user_code'])) : ('EMP' . $empId);
+    $quotation_number = 'QTN-' . $empCode . '-' . date('ymd') . '-' . rand(100, 999);
 
     $sql = "
     INSERT INTO quotations
@@ -153,6 +157,7 @@ try {
         total_amount,
         margin_percent,
         discount_percent,
+        transport_charges,
         grand_total,
         created_by,
         created_at
@@ -160,11 +165,12 @@ try {
     VALUES
     (
         '$client_id',
-        'QUO-" . time() . "',
+        '$quotation_number',
         '$status',
         '$items_subtotal',
         '$margin',
         '$discount',
+        '$transport_charges',
         '$grand_total',
         '$created_by',
         '$created_at'
@@ -213,7 +219,7 @@ try {
         // Deduct inventory & record audit log if status is final
         if ($status === 'final') {
             $conn->query("UPDATE products SET quantity = CASE WHEN quantity >= {$item['qty']} THEN quantity - {$item['qty']} ELSE 0 END WHERE product_id = {$item['product_id']}");
-            $remarks = "Quotation QUO-" . time() . " Finalized";
+            $remarks = "Quotation " . $quotation_number . " Finalized";
             $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ({$item['product_id']}, 'OUT', {$item['qty']}, '$remarks')");
             
             // Check for Cut-Piece tracking (Method 2: Per Running Meter cut-piece rule)

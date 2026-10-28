@@ -35,6 +35,7 @@ try {
     $invoice_date   = !empty($_POST['invoice_date']) ? $conn->real_escape_string($_POST['invoice_date']) : date('Y-m-d');
     $due_date       = !empty($_POST['due_date']) ? $conn->real_escape_string($_POST['due_date']) : date('Y-m-d', strtotime('+15 days'));
     $payment_status = !empty($_POST['payment_status']) ? $conn->real_escape_string($_POST['payment_status']) : 'unpaid';
+    $delivery_status = !empty($_POST['delivery_status']) ? $conn->real_escape_string($_POST['delivery_status']) : 'pending';
     $payment_method = !empty($_POST['payment_method']) ? $conn->real_escape_string($_POST['payment_method']) : 'cash';
     $notes          = !empty($_POST['notes']) ? $conn->real_escape_string($_POST['notes']) : '';
 
@@ -128,11 +129,11 @@ try {
         INSERT INTO sales_invoices (
             invoice_number, quotation_id, customer_id, invoice_date, due_date,
             total_amount, margin_percent, discount_percent, grand_total,
-            payment_status, payment_method, notes, status, created_by
+            payment_status, delivery_status, payment_method, notes, status, created_by
         ) VALUES (
             '$invoice_number', NULL, $client_id, '$invoice_date', '$due_date',
             $items_subtotal, $margin, $discount, $grand_total,
-            '$payment_status', '$payment_method', '$notes', 'active', $created_by
+            '$payment_status', '$delivery_status', '$payment_method', '$notes', 'active', $created_by
         )
     ";
 

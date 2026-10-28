@@ -382,7 +382,7 @@ class SQLiteDB extends mysqli {
             // Ignore if columns already exist
         }
 
-        // Migration check for invoice terms columns on purchase_invoices table
+        // Migration check for invoice terms & approval columns on purchase_invoices table
         try {
             $cols = $this->pdo->query("PRAGMA table_info(purchase_invoices)")->fetchAll(PDO::FETCH_ASSOC);
             $existingCols = array_column($cols, 'name');
@@ -391,7 +391,8 @@ class SQLiteDB extends mysqli {
                 'due_date' => 'DATE',
                 'tax_rate' => 'REAL DEFAULT 0',
                 'discount' => 'REAL DEFAULT 0',
-                'net_amount' => 'REAL DEFAULT 0'
+                'net_amount' => 'REAL DEFAULT 0',
+                'approval_status' => "TEXT DEFAULT 'approved'"
             ];
             foreach ($extraCols as $colName => $colType) {
                 if (!in_array($colName, $existingCols, true)) {
@@ -402,12 +403,29 @@ class SQLiteDB extends mysqli {
             // Ignore if columns already exist
         }
 
-        // Migration check for created_by column on quotations table (tracks which user created it)
+        // Migration check for created_by and transport_charges columns on quotations table
         try {
             $cols = $this->pdo->query("PRAGMA table_info(quotations)")->fetchAll(PDO::FETCH_ASSOC);
             $existingCols = array_column($cols, 'name');
             if (!in_array('created_by', $existingCols, true)) {
                 $this->pdo->exec("ALTER TABLE quotations ADD COLUMN created_by INTEGER REFERENCES users(id)");
+            }
+            if (!in_array('transport_charges', $existingCols, true)) {
+                $this->pdo->exec("ALTER TABLE quotations ADD COLUMN transport_charges REAL DEFAULT 0");
+            }
+        } catch (PDOException $e) {
+            // Ignore if column already exists
+        }
+
+        // Migration check for delivery_status and transport_charges columns on sales_invoices table
+        try {
+            $cols = $this->pdo->query("PRAGMA table_info(sales_invoices)")->fetchAll(PDO::FETCH_ASSOC);
+            $existingCols = array_column($cols, 'name');
+            if (!in_array('delivery_status', $existingCols, true)) {
+                $this->pdo->exec("ALTER TABLE sales_invoices ADD COLUMN delivery_status TEXT DEFAULT 'pending'");
+            }
+            if (!in_array('transport_charges', $existingCols, true)) {
+                $this->pdo->exec("ALTER TABLE sales_invoices ADD COLUMN transport_charges REAL DEFAULT 0");
             }
         } catch (PDOException $e) {
             // Ignore if column already exists
@@ -492,13 +510,24 @@ class SQLiteDB extends mysqli {
             $this->setError($e->getMessage());
         }
 
-        // Add and backfill stable user codes for existing accounts.
+        // Add and backfill stable user columns (name, status, user_code) for existing accounts.
         try {
             $userCols = $this->pdo->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_ASSOC);
             $existingUserCols = array_column($userCols, 'name');
+            if (!in_array('name', $existingUserCols, true)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN name TEXT");
+                $this->pdo->exec("UPDATE users SET name = 'Admin' WHERE role = 'admin' AND (name IS NULL OR name = '')");
+            }
+            if (!in_array('status', $existingUserCols, true)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active'");
+                $this->pdo->exec("UPDATE users SET status = 'active' WHERE status IS NULL OR status = ''");
+            }
             if (!in_array('user_code', $existingUserCols, true)) {
                 $this->pdo->exec("ALTER TABLE users ADD COLUMN user_code TEXT");
             }
+
+            $this->pdo->exec("UPDATE users SET status = 'active' WHERE status IS NULL OR status = ''");
+            $this->pdo->exec("UPDATE users SET name = 'Admin' WHERE (name IS NULL OR name = '') AND role = 'admin'");
 
             $users = $this->pdo->query("SELECT id, name, user_code FROM users ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
             $usedCodes = [];
@@ -507,7 +536,7 @@ class SQLiteDB extends mysqli {
                 $userCode = trim((string)($user['user_code'] ?? ''));
                 if ($userCode === '' || isset($usedCodes[strtolower($userCode)])) {
                     $nameCode = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)($user['name'] ?? '')));
-                    $baseCode = substr($nameCode, 0, 3) ?: 'usr';
+                    $baseCode = substr($nameCode, 0, 3) ?: 'adm';
                     $userCode = $baseCode;
                     $suffix = 2;
                     while (isset($usedCodes[strtolower($userCode)])) {

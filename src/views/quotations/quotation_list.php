@@ -14,6 +14,7 @@ $role = $_SESSION['user']['role'];
 // Fetch all quotations with customer info and item count
 $sql = "SELECT
           q.id AS quotation_id,
+          q.quotation_number,
           c.name AS client_name,
           c.company,
           c.contact_person,
@@ -328,7 +329,7 @@ if ($res) {
     <div class="qtn-card-grid" id="qtnCardsContainer">
       <?php foreach ($quotations as $q):
         $qtnId = (int)$q['quotation_id'];
-        $qtnCode = 'QTN-' . str_pad($qtnId, 4, '0', STR_PAD_LEFT);
+        $qtnCode = !empty($q['quotation_number']) ? htmlspecialchars($q['quotation_number']) : ('QTN-' . str_pad($qtnId, 4, '0', STR_PAD_LEFT));
         $clientName = htmlspecialchars($q['client_name'] ?? 'Walk-in Customer');
         $company = htmlspecialchars($q['company'] ?? '');
         $phone = htmlspecialchars($q['phone'] ?? '');

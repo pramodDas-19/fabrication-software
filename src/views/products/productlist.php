@@ -32,9 +32,10 @@ if ($categories_res) {
     }
 }
 
-// Fetch all products with category info
+// Fetch all products with category info and last purchase price
 $products_res = $conn->query("
-    SELECT p.*, c.category_name, s.subcategory_name
+    SELECT p.*, c.category_name, s.subcategory_name,
+           (SELECT pi.rate FROM purchase_items pi WHERE pi.product_id = p.product_id ORDER BY pi.id DESC LIMIT 1) AS last_purchase_price
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
     LEFT JOIN subcategories s ON p.subcategory_id = s.subcategory_id
@@ -531,6 +532,11 @@ unset($p);
                             <div>
                                 <span class="price-value">₹<?= number_format((float)$row['rate'], 2) ?></span>
                                 <span class="price-unit">/ <?= htmlspecialchars($unitShort) ?></span>
+                                <?php if (!empty($row['last_purchase_price']) && (float)$row['last_purchase_price'] > 0): ?>
+                                    <div style="font-size: 11px; color: #64748b; margin-top: 3px;" title="Latest purchase shipment cost">
+                                        Last Purchase: <strong style="color: #0f172a;">₹<?= number_format((float)$row['last_purchase_price'], 2) ?></strong>
+                                    </div>
+                                <?php endif; ?>
                             </div>
                             <span class="stock-status-badge <?= $qty > 0 ? 'in-stock' : 'out-of-stock' ?>">
                                 <?= $qty > 0 ? $qty . ' in stock' : 'Out of Stock' ?>
@@ -607,6 +613,7 @@ unset($p);
                                 <th>Location</th>
                                 <th>Quantity</th>
                                 <th>Weight</th>
+                                <th>Last Purchase Price</th>
                                 <th>Price / Rate</th>
                                 <th class="text-end">Actions</th>
                             </tr>
@@ -660,6 +667,13 @@ unset($p);
                                         </span>
                                     </td>
                                     <td><?= htmlspecialchars($row['weight'] ?: '-') ?></td>
+                                    <td>
+                                        <?php if (!empty($row['last_purchase_price']) && (float)$row['last_purchase_price'] > 0): ?>
+                                            <span class="text-dark fw-bold">₹<?= number_format((float)$row['last_purchase_price'], 2) ?></span>
+                                        <?php else: ?>
+                                            <span class="text-muted">-</span>
+                                        <?php endif; ?>
+                                    </td>
                                     <td class="editable-price-cell" data-product-id="<?= (int)$row['product_id'] ?>" data-rate="<?= (float)$row['rate'] ?>" title="Click to edit price">
                                         <span class="price-display">₹<?= number_format((float)$row['rate'], 2) ?></span> <small class="text-muted">/ <?= htmlspecialchars($unitShort) ?></small>
                                     </td>

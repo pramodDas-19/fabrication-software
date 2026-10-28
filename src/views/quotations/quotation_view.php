@@ -109,7 +109,7 @@ WHERE qi.quotation_id='$quotation_id'
 <div>
 <h1>Quotation Details</h1>
 <p>Customer quotation summary and product breakdown</p>
-<p class="quotation-number">QTN-<?php echo str_pad($quotation_id,4,'0',STR_PAD_LEFT); ?></p>
+<p class="quotation-number"><?php echo htmlspecialchars(!empty($q['quotation_number']) ? $q['quotation_number'] : ('QTN-' . str_pad($quotation_id,4,'0',STR_PAD_LEFT))); ?></p>
 </div>
 <div class="quotation-actions">
 <a href="quotation_print.php?id=<?php echo $quotation_id; ?>"
@@ -126,7 +126,7 @@ Back
 
 <div class="quotation-card-body">
 <div class="quotation-meta">
-<div class="quotation-meta-item"><span class="meta-label">Quotation No</span><span class="meta-value">QTN-<?php echo str_pad($quotation_id,4,'0',STR_PAD_LEFT); ?></span></div>
+<div class="quotation-meta-item"><span class="meta-label">Quotation No</span><span class="meta-value"><?php echo htmlspecialchars(!empty($q['quotation_number']) ? $q['quotation_number'] : ('QTN-' . str_pad($quotation_id,4,'0',STR_PAD_LEFT))); ?></span></div>
 <div class="quotation-meta-item"><span class="meta-label">Date</span><span class="meta-value"><?php echo date('d-m-Y',strtotime($q['created_at'])); ?></span></div>
 <div class="quotation-meta-item"><span class="meta-label">Status</span><span class="meta-value"><?php echo $q['status']==='final' ? '<span class="badge bg-success">Final</span>' : '<span class="badge bg-warning text-dark">Draft</span>'; ?></span></div>
 <div class="quotation-meta-item total"><span class="meta-label">Grand Total</span><span class="meta-value">₹ <?php echo number_format($q['grand_total'],2); ?></span></div>
@@ -216,10 +216,26 @@ echo "<tr>
 
 <div class="quotation-bottom">
 <div class="totals-panel">
-<div class="total-line"><span>Items Subtotal</span><strong>₹ <?php echo number_format($q['total_amount'] ?? 0,2); ?></strong></div>
-<div class="total-line"><span>Margin (<?php echo number_format($q['margin_percent'] ?? 0,2); ?>%)</span><strong>+ ₹ <?php echo number_format(($q['total_amount'] ?? 0) * (($q['margin_percent'] ?? 0) / 100),2); ?></strong></div>
-<div class="total-line"><span>Discount (<?php echo number_format($q['discount_percent'] ?? 0,2); ?>%)</span><strong>- ₹ <?php echo number_format(($q['total_amount'] ?? 0) * (($q['discount_percent'] ?? 0) / 100),2); ?></strong></div>
-<div class="total-line grand"><span>Grand Total</span><strong>₹ <?php echo number_format($q['grand_total'],2); ?></strong></div>
+<?php
+$sub = (float)($q['total_amount'] ?? 0);
+$transport = (float)($q['transport_charges'] ?? 0);
+$discountPct = (float)($q['discount_percent'] ?? 0);
+$discountAmt = $sub * ($discountPct / 100);
+$grand = (float)($q['grand_total'] ?? ($sub + $transport - $discountAmt));
+$taxInclusive18 = $grand * 0.18;
+?>
+<div class="total-line"><span>Items Subtotal</span><strong>₹ <?php echo number_format($sub, 2); ?></strong></div>
+<?php if ($transport > 0): ?>
+<div class="total-line"><span>Transport / Logistics</span><strong>+ ₹ <?php echo number_format($transport, 2); ?></strong></div>
+<?php endif; ?>
+<?php if ($discountAmt > 0): ?>
+<div class="total-line"><span>Discount (<?php echo number_format($discountPct, 1); ?>%)</span><strong>- ₹ <?php echo number_format($discountAmt, 2); ?></strong></div>
+<?php endif; ?>
+<div class="total-line" style="color: #64748b; font-size: 13px; border-top: 1px dashed #e2e8f0; padding-top: 6px;">
+<span>18% Tax Inclusive Value (Display Only)</span>
+<strong style="color: #64748b;">₹ <?php echo number_format($taxInclusive18, 2); ?></strong>
+</div>
+<div class="total-line grand"><span>Grand Total</span><strong>₹ <?php echo number_format($grand, 2); ?></strong></div>
 </div>
 </div>
 

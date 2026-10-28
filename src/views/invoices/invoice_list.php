@@ -22,6 +22,7 @@ $sql = "SELECT
           c.phone,
           c.address,
           i.payment_status,
+          COALESCE(i.delivery_status, 'pending') AS delivery_status,
           i.payment_method,
           i.invoice_date,
           i.due_date,
@@ -163,6 +164,55 @@ if ($res) {
     border: 1px solid #c7d2fe;
   }
 
+  .delivery-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .delivery-delivered {
+    background: #dcfce7;
+    color: #15803d;
+    border: 1px solid #bbf7d0;
+  }
+  .delivery-pending {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+  }
+  .delivery-dispatched {
+    background: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+  }
+
+  .quick-filter-btn {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .quick-filter-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+  .quick-filter-btn.active {
+    background: #1e5aa8;
+    color: #fff;
+    border-color: #1e5aa8;
+    box-shadow: 0 2px 6px rgba(30, 90, 168, 0.25);
+  }
+
   .inv-customer-section {
     margin-bottom: 16px;
   }
@@ -295,24 +345,17 @@ if ($res) {
     <!-- Search & Filter Controls -->
     <div class="card mb-4" style="border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(0,0,0,0.02);">
       <div class="card-body p-3">
-        <div class="row g-2 align-items-center">
-          <div class="col-md-6 col-12">
-            <div class="input-group">
-              <span class="input-group-text bg-white border-end-0" style="border-color: #cbd5e1;">
-                <i class="fas fa-search text-muted"></i>
-              </span>
-              <input type="text" id="invSearchInput" class="form-control border-start-0" placeholder="Search by customer, company, phone or invoice #..." style="border-color: #cbd5e1; font-size: 13px;">
-            </div>
+        <!-- Quick Filter Pills & View Switcher -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="text-muted fw-bold text-uppercase" style="font-size: 11px; letter-spacing: 0.5px;">Quick Filter:</span>
+            <button type="button" class="quick-filter-btn active" data-qfilter="all">All (<?= count($invoices) ?>)</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="unpaid"><i class="fas fa-hourglass-half text-warning me-1"></i> Unpaid</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="paid"><i class="fas fa-check-circle text-success me-1"></i> Paid</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="delivered"><i class="fas fa-truck-check text-success me-1"></i> Delivered</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="pending"><i class="fas fa-box text-secondary me-1"></i> Pending Delivery</button>
           </div>
-          <div class="col-md-3 col-6">
-            <select id="statusFilter" class="form-select" style="border-color: #cbd5e1; font-size: 13px;">
-              <option value="all">All Invoices (<?= count($invoices) ?>)</option>
-              <option value="paid">Paid</option>
-              <option value="unpaid">Unpaid</option>
-              <option value="converted">Converted from Quotation</option>
-            </select>
-          </div>
-          <div class="col-md-3 col-6 text-end">
+          <div class="text-end">
             <div class="btn-group" role="group">
               <button type="button" class="view-switcher-btn active" id="btnCardsView" title="Card Grid View">
                 <i class="fas fa-th-large"></i> Cards
@@ -321,6 +364,41 @@ if ($res) {
                 <i class="fas fa-table"></i> Table
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Detailed Filter Dropdowns & Live Search -->
+        <div class="row g-2 align-items-center">
+          <div class="col-lg-5 col-md-12">
+            <div class="input-group">
+              <span class="input-group-text bg-white border-end-0" style="border-color: #cbd5e1;">
+                <i class="fas fa-search text-muted"></i>
+              </span>
+              <input type="text" id="invSearchInput" class="form-control border-start-0" placeholder="Search by customer, company, phone, invoice # or status..." style="border-color: #cbd5e1; font-size: 13px;">
+            </div>
+          </div>
+          <div class="col-lg-3 col-sm-4 col-6">
+            <select id="paymentFilter" class="form-select" style="border-color: #cbd5e1; font-size: 13px;">
+              <option value="all">💳 All Payments</option>
+              <option value="unpaid">⏳ Unpaid</option>
+              <option value="paid">✓ Paid</option>
+              <option value="partial">◑ Partially Paid</option>
+            </select>
+          </div>
+          <div class="col-lg-2 col-sm-4 col-6">
+            <select id="deliveryFilter" class="form-select" style="border-color: #cbd5e1; font-size: 13px;">
+              <option value="all">🚚 All Deliveries</option>
+              <option value="delivered">✓ Delivered</option>
+              <option value="pending">⏳ Pending</option>
+              <option value="dispatched">🚛 Dispatched</option>
+            </select>
+          </div>
+          <div class="col-lg-2 col-sm-4 col-12">
+            <select id="typeFilter" class="form-select" style="border-color: #cbd5e1; font-size: 13px;">
+              <option value="all">📄 All Sources</option>
+              <option value="converted">Quotation Converted</option>
+              <option value="direct">Direct Invoice</option>
+            </select>
           </div>
         </div>
       </div>
@@ -347,6 +425,7 @@ if ($res) {
         $phone = htmlspecialchars($inv['phone'] ?? '');
         $contactPerson = htmlspecialchars($inv['contact_person'] ?? '');
         $paymentStatus = strtolower($inv['payment_status'] ?? 'unpaid');
+        $deliveryStatus = strtolower($inv['delivery_status'] ?? 'pending');
         $grandTotal = (float)$inv['grand_total'];
         $itemCount = (int)($inv['item_count'] ?? 0);
         $invoiceDate = date('d M Y', strtotime($inv['invoice_date'] ?? $inv['created_at']));
@@ -354,9 +433,9 @@ if ($res) {
         $createdByName = htmlspecialchars($inv['created_by_name'] ?? '');
         $isConverted = !empty($inv['quotation_id']);
 
-        $searchData = strtolower($invCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $paymentStatus . ' ' . $createdByName . ($isConverted ? ' converted' : ' direct'));
+        $searchData = strtolower($invCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $paymentStatus . ' ' . $deliveryStatus . ' ' . $createdByName . ($isConverted ? ' converted' : ' direct'));
       ?>
-      <div class="inv-card <?= $paymentStatus ?>" data-search="<?= htmlspecialchars($searchData) ?>" data-status="<?= $paymentStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
+      <div class="inv-card <?= $paymentStatus ?>" data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
         <div>
           <!-- Header -->
           <div class="inv-card-header">
@@ -370,10 +449,16 @@ if ($res) {
                 </span>
               <?php endif; ?>
             </div>
-            <span class="inv-status-pill status-<?= $paymentStatus ?>">
-              <i class="fas <?= $paymentStatus === 'paid' ? 'fa-check-circle' : 'fa-hourglass-half' ?> me-1"></i>
-              <?= ucfirst($paymentStatus) ?>
-            </span>
+            <div class="d-flex flex-wrap gap-1 align-items-center justify-content-end">
+              <span class="inv-status-pill status-<?= $paymentStatus ?>" title="Payment Status">
+                <i class="fas <?= $paymentStatus === 'paid' ? 'fa-check-circle' : ($paymentStatus === 'partial' ? 'fa-adjust' : 'fa-hourglass-half') ?> me-1"></i>
+                <?= ucfirst($paymentStatus) ?>
+              </span>
+              <span class="delivery-pill delivery-<?= $deliveryStatus ?>" title="Delivery Status">
+                <i class="fas <?= $deliveryStatus === 'delivered' ? 'fa-truck-check' : ($deliveryStatus === 'dispatched' ? 'fa-truck' : 'fa-box') ?> me-1"></i>
+                <?= ucfirst($deliveryStatus) ?>
+              </span>
+            </div>
           </div>
 
           <!-- Customer Info -->
@@ -447,7 +532,8 @@ if ($res) {
               <th>Phone</th>
               <th>Date</th>
               <th>Items</th>
-              <th>Payment Status</th>
+              <th>Payment</th>
+              <th>Delivery</th>
               <th>Grand Total</th>
               <th style="text-align: right; padding-right: 20px;">Actions</th>
             </tr>
@@ -457,10 +543,11 @@ if ($res) {
               $invId = (int)$inv['invoice_id'];
               $invCode = htmlspecialchars($inv['invoice_number']);
               $paymentStatus = strtolower($inv['payment_status'] ?? 'unpaid');
+              $deliveryStatus = strtolower($inv['delivery_status'] ?? 'pending');
               $isConverted = !empty($inv['quotation_id']);
-              $searchData = strtolower($invCode . ' ' . ($inv['client_name'] ?? '') . ' ' . ($inv['company'] ?? '') . ' ' . ($inv['phone'] ?? '') . ' ' . $paymentStatus . ($isConverted ? ' converted' : ' direct'));
+              $searchData = strtolower($invCode . ' ' . ($inv['client_name'] ?? '') . ' ' . ($inv['company'] ?? '') . ' ' . ($inv['phone'] ?? '') . ' ' . $paymentStatus . ' ' . $deliveryStatus . ($isConverted ? ' converted' : ' direct'));
             ?>
-            <tr data-search="<?= htmlspecialchars($searchData) ?>" data-status="<?= $paymentStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
+            <tr data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
               <td style="padding-left: 20px;">
                 <a href="invoice_view.php?id=<?= $invId ?>" class="inv-number-badge">
                   <i class="fas fa-file-invoice-dollar"></i> <?= $invCode ?>
@@ -478,6 +565,12 @@ if ($res) {
               <td>
                 <span class="inv-status-pill status-<?= $paymentStatus ?>">
                   <?= ucfirst($paymentStatus) ?>
+                </span>
+              </td>
+              <td>
+                <span class="delivery-pill delivery-<?= $deliveryStatus ?>">
+                  <i class="fas <?= $deliveryStatus === 'delivered' ? 'fa-truck-check' : ($deliveryStatus === 'dispatched' ? 'fa-truck' : 'fa-box') ?>"></i>
+                  <?= ucfirst($deliveryStatus) ?>
                 </span>
               </td>
               <td><strong class="text-success" style="font-size: 15px;">₹ <?= number_format((float)$inv['grand_total'], 2) ?></strong></td>
@@ -528,26 +621,27 @@ $(document).ready(function() {
         $('#tableContainer').removeClass('d-none');
     });
 
-    // Client-side instant live search & status filter
+    // Client-side instant live search & multi-criteria filters
     function filterInvoices() {
         const query = $('#invSearchInput').val().toLowerCase().trim();
-        const statusFilter = $('#statusFilter').val();
+        const paymentFilter = $('#paymentFilter').val();
+        const deliveryFilter = $('#deliveryFilter').val();
+        const typeFilter = $('#typeFilter').val();
 
         $('.inv-card, #tableContainer tbody tr').each(function() {
             const searchData = $(this).data('search') || '';
-            const status = $(this).data('status') || '';
+            const payment = $(this).data('payment') || '';
+            const delivery = $(this).data('delivery') || '';
             const isConverted = $(this).data('converted') == '1';
 
             let matchesSearch = (query === '' || searchData.indexOf(query) !== -1);
-            let matchesStatus = true;
+            let matchesPayment = (paymentFilter === 'all' || payment === paymentFilter);
+            let matchesDelivery = (deliveryFilter === 'all' || delivery === deliveryFilter);
+            let matchesType = true;
+            if (typeFilter === 'converted') matchesType = isConverted;
+            else if (typeFilter === 'direct') matchesType = !isConverted;
 
-            if (statusFilter === 'converted') {
-                matchesStatus = isConverted;
-            } else if (statusFilter !== 'all') {
-                matchesStatus = (status === statusFilter);
-            }
-
-            if (matchesSearch && matchesStatus) {
+            if (matchesSearch && matchesPayment && matchesDelivery && matchesType) {
                 $(this).show();
             } else {
                 $(this).hide();
@@ -556,7 +650,40 @@ $(document).ready(function() {
     }
 
     $('#invSearchInput').on('input', filterInvoices);
-    $('#statusFilter').on('change', filterInvoices);
+    $('#paymentFilter, #deliveryFilter, #typeFilter').on('change', function() {
+        $('.quick-filter-btn').removeClass('active');
+        filterInvoices();
+    });
+
+    // Quick filter buttons click
+    $('.quick-filter-btn').on('click', function() {
+        $('.quick-filter-btn').removeClass('active');
+        $(this).addClass('active');
+
+        const qfilter = $(this).data('qfilter');
+        if (qfilter === 'all') {
+            $('#paymentFilter').val('all');
+            $('#deliveryFilter').val('all');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'unpaid') {
+            $('#paymentFilter').val('unpaid');
+            $('#deliveryFilter').val('all');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'paid') {
+            $('#paymentFilter').val('paid');
+            $('#deliveryFilter').val('all');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'delivered') {
+            $('#deliveryFilter').val('delivered');
+            $('#paymentFilter').val('all');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'pending') {
+            $('#deliveryFilter').val('pending');
+            $('#paymentFilter').val('all');
+            $('#typeFilter').val('all');
+        }
+        filterInvoices();
+    });
 });
 </script>
 </body>

@@ -36,13 +36,17 @@ if ($supplierName === '' || $invoiceNumber === '' || $invoiceDate === '' || $del
     exit;
 }
 
+$approvalMode   = trim($_POST['approval_mode'] ?? 'direct');
+$approvalStatus = ($approvalMode === 'request_approval') ? 'pending_approval' : 'approved';
+
 // --- Line items (one purchase invoice can contain multiple products) ---
-$productIds = $_POST['product_id'] ?? [];
-$quantities = $_POST['quantity'] ?? [];
-$weights    = $_POST['weight'] ?? [];
-$costs      = $_POST['cost'] ?? [];
-$locationsIn = $_POST['location'] ?? [];
-$notesArr   = $_POST['notes'] ?? [];
+$productIds       = $_POST['product_id'] ?? [];
+$quantities       = $_POST['quantity'] ?? [];
+$weightsPerPiece  = $_POST['weight_per_piece'] ?? $_POST['weight'] ?? [];
+$rates            = $_POST['rate'] ?? [];
+$costs            = $_POST['cost'] ?? [];
+$locationsIn      = $_POST['location'] ?? [];
+$notesArr         = $_POST['notes'] ?? [];
 
 if (!is_array($productIds) || empty($productIds)) {
     echo json_encode(['status' => 'error', 'message' => 'Please add at least one product to the invoice.']);
@@ -56,16 +60,15 @@ foreach ($productIds as $i => $rawProductId) {
         continue;
     }
 
-    $quantity = (int)($quantities[$i] ?? 0);
-    $totalCost = (float)($costs[$i] ?? 0);
+    $quantity        = (int)($quantities[$i] ?? 0);
+    $weightPerPiece  = (float)($weightsPerPiece[$i] ?? 0);
+    $rate            = (float)($rates[$i] ?? 0);
+    $totalCost       = (float)($costs[$i] ?? 0);
     $storageLocation = strtoupper(trim($conn->real_escape_string($locationsIn[$i] ?? '')));
 
-    if ($quantity <= 0 || $totalCost <= 0 || $storageLocation === '') {
+    if ($quantity <= 0 || $storageLocation === '') {
         continue;
     }
-
-    $totalWeight = (float)($weights[$i] ?? 0);
-    $notes = trim($conn->real_escape_string($notesArr[$i] ?? ''));
 
     $prodRes = $conn->query("SELECT product_id, product_name, calculation_mode FROM products WHERE product_id = $productId");
     if (!$prodRes || $prodRes->num_rows === 0) {
@@ -74,27 +77,49 @@ foreach ($productIds as $i => $rawProductId) {
     }
     $prod = $prodRes->fetch_assoc();
 
+    $calcMode = $prod['calculation_mode'] ?? 'per_piece';
+    $isWeightBased = in_array($calcMode, ['per_kg', 'weight_x_cost', 'Weight x Cost'], true);
+
+    // Calculate total cost or rate if one was omitted
+    if ($totalCost <= 0 && $rate > 0) {
+        if ($isWeightBased && $weightPerPiece > 0) {
+            $totalCost = round($quantity * $weightPerPiece * $rate, 2);
+        } else {
+            $totalCost = round($quantity * $rate, 2);
+        }
+    } elseif ($rate <= 0 && $totalCost > 0) {
+        $rate = round($totalCost / $quantity, 2);
+    }
+
+    if ($totalCost <= 0) {
+        continue;
+    }
+
     $locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$storageLocation'");
     if (!$locCheck || $locCheck->num_rows === 0) {
         echo json_encode(['status' => 'error', 'message' => "Storage location '$storageLocation' not found for product '{$prod['product_name']}'."]);
         exit;
     }
 
+    $totalWeight = $weightPerPiece > 0 ? round($quantity * $weightPerPiece, 2) : 0;
+    $notes = trim($conn->real_escape_string($notesArr[$i] ?? ''));
+
     $items[] = [
-        'product_id'   => $productId,
-        'product_name' => $prod['product_name'],
-        'mode'         => $prod['calculation_mode'],
-        'quantity'     => $quantity,
-        'weight'       => $totalWeight,
-        'cost'         => $totalCost,
-        'rate'         => $totalCost / $quantity,
-        'location'     => $storageLocation,
-        'notes'        => $notes,
+        'product_id'       => $productId,
+        'product_name'     => $prod['product_name'],
+        'mode'             => $calcMode,
+        'quantity'         => $quantity,
+        'weight_per_piece' => $weightPerPiece,
+        'weight'           => $totalWeight,
+        'rate'             => $rate,
+        'cost'             => $totalCost,
+        'location'         => $storageLocation,
+        'notes'            => $notes,
     ];
 }
 
 if (empty($items)) {
-    echo json_encode(['status' => 'error', 'message' => 'Please add at least one valid product with quantity, cost and storage location.']);
+    echo json_encode(['status' => 'error', 'message' => 'Please add at least one valid product with quantity, rate/cost and storage location.']);
     exit;
 }
 
@@ -109,9 +134,9 @@ $conn->begin_transaction();
 try {
     $dueDateSql = $dueDate !== '' ? "'$dueDate'" : 'NULL';
     $sql_invoice = "INSERT INTO purchase_invoices
-        (invoice_number, invoice_no, invoice_date, supplier_name, party_name, delivery_details, driver_name, vehicle_no, driver_contact, total_amount, grand_total, payment_terms, due_date, tax_rate, discount, net_amount)
+        (invoice_number, invoice_no, invoice_date, supplier_name, party_name, delivery_details, driver_name, vehicle_no, driver_contact, total_amount, grand_total, payment_terms, due_date, tax_rate, discount, net_amount, approval_status)
         VALUES
-        ('$invoiceNumber', '$invoiceNumber', '$invoiceDate', '$supplierName', '$supplierName', '$deliveryDetails', '$driverName', '$vehicleNumber', '$driverContact', $invoiceTotal, $grandTotal, '$paymentTerms', $dueDateSql, $taxRate, $discount, $netAmount)";
+        ('$invoiceNumber', '$invoiceNumber', '$invoiceDate', '$supplierName', '$supplierName', '$deliveryDetails', '$driverName', '$vehicleNumber', '$driverContact', $invoiceTotal, $grandTotal, '$paymentTerms', $dueDateSql, $taxRate, $discount, $netAmount, '$approvalStatus')";
 
     if (!$conn->query($sql_invoice)) {
         throw new Exception($conn->error());
@@ -139,20 +164,23 @@ try {
             throw new Exception($conn->error());
         }
 
-        $remarks = "Purchase Invoice #$invoiceNumber" . ($notes ? " - $notes" : "");
-        $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')");
+        // Only commit stock directly if approval status is 'approved'
+        if ($approvalStatus === 'approved') {
+            $remarks = "Purchase Invoice #$invoiceNumber" . ($notes ? " - $notes" : "");
+            $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')");
 
-        // Unified Pricing Rule: this shipment's rate becomes the new rate for all stock of this product
-        $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, location_code = '$storageLocation' WHERE product_id = $productId");
+            // Unified Pricing Rule: this shipment's rate becomes the new rate for all stock of this product
+            $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, location_code = '$storageLocation' WHERE product_id = $productId");
 
-        $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $productId AND location_code = '$storageLocation'");
-        if ($chkLoc && $chkLoc->num_rows > 0) {
-            $now = date('Y-m-d H:i:s');
-            $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = '$now' WHERE product_id = $productId AND location_code = '$storageLocation'");
-        } else {
-            $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$storageLocation', $quantity)");
+            $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $productId AND location_code = '$storageLocation'");
+            if ($chkLoc && $chkLoc->num_rows > 0) {
+                $now = date('Y-m-d H:i:s');
+                $conn->query("UPDATE product_locations SET quantity = quantity + $quantity, updated_at = '$now' WHERE product_id = $productId AND location_code = '$storageLocation'");
+            } else {
+                $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$storageLocation', $quantity)");
+            }
+            $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + $quantity WHERE location_code = '$storageLocation'");
         }
-        $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + $quantity WHERE location_code = '$storageLocation'");
 
         $totalQuantity += $quantity;
     }
@@ -161,7 +189,10 @@ try {
 
     echo json_encode([
         'status' => 'success',
-        'message' => 'Purchase entry saved successfully.',
+        'message' => ($approvalStatus === 'pending_approval')
+            ? 'Purchase entry submitted for Admin approval successfully.'
+            : 'Purchase entry saved successfully and stock updated.',
+        'approval_status' => $approvalStatus,
         'invoice_id' => $invoiceId,
         'items_count' => count($items),
         'total_quantity' => $totalQuantity,

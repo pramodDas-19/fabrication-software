@@ -16,15 +16,16 @@ if ($quotationId <= 0) {
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $customerId = (int)($_POST['customer_id'] ?? 0);
-    $margin = (float)($_POST['margin_percent'] ?? 0);
+    $transport = (float)($_POST['transport_charges'] ?? 0);
     $discount = (float)($_POST['discount_percent'] ?? 0);
-    if ($customerId <= 0 || $margin < 0 || $discount < 0) {
-        $error = 'Please provide valid customer, margin, and discount values.';
+    if ($customerId <= 0 || $transport < 0 || $discount < 0) {
+        $error = 'Please provide valid customer, transport charges, and discount values.';
     } else {
-        $updated = $conn->query("UPDATE quotations SET customer_id = $customerId, margin_percent = $margin, discount_percent = $discount WHERE id = $quotationId AND status != 'final'");
+        $updated = $conn->query("UPDATE quotations SET customer_id = $customerId, transport_charges = $transport, discount_percent = $discount WHERE id = $quotationId AND status != 'final'");
         if ($updated) {
             $quotation = $conn->query("SELECT total_amount FROM quotations WHERE id = $quotationId")->fetch_assoc();
-            $grandTotal = (float)$quotation['total_amount'] + ((float)$quotation['total_amount'] * $margin / 100) - ((float)$quotation['total_amount'] * $discount / 100);
+            $sub = (float)$quotation['total_amount'];
+            $grandTotal = $sub + $transport - ($sub * $discount / 100);
             $conn->query("UPDATE quotations SET grand_total = $grandTotal WHERE id = $quotationId");
             header('Location: quotation_list.php');
             exit;
@@ -95,13 +96,13 @@ $customers = $conn->query("SELECT id, name, company FROM customers ORDER BY name
 <?php if (!$items || $items->num_rows === 0): ?><tr><td colspan="7">No products found.</td></tr><?php else: while ($item = $items->fetch_assoc()): ?><tr><td><?= htmlspecialchars($item['product_name'] ?? '') ?></td><td><?= htmlspecialchars($item['mode'] ?? '') ?></td><td><?= htmlspecialchars($item['quantity'] ?? '') ?></td><td><?= number_format((float)($item['base_price'] ?? $item['rate'] ?? 0), 2) ?></td><td><?= (($item['adjustment'] ?? 0) > 0 ? '+' : '') . number_format((float)($item['adjustment'] ?? 0), 2) ?></td><td><?= number_format((float)($item['final_price'] ?? $item['rate'] ?? 0), 2) ?></td><td><?= number_format((float)($item['amount'] ?? $item['total'] ?? 0), 2) ?></td></tr><?php endwhile; endif; ?>
 </tbody></table></div></div>
 <div class="quotation-edit-section"><h6>Pricing Adjustments</h6><div class="row">
-<div class="col-md-6"><div class="form-group"><label>Margin %</label><input type="number" step="0.01" min="0" name="margin_percent" class="form-control" value="<?= htmlspecialchars($quotation['margin_percent'] ?? 0) ?>"></div></div>
+<div class="col-md-6"><div class="form-group"><label>Transport / Logistics (₹)</label><input type="number" step="0.01" min="0" name="transport_charges" class="form-control" value="<?= htmlspecialchars($quotation['transport_charges'] ?? 0) ?>"></div></div>
 <div class="col-md-6"><div class="form-group"><label>Discount %</label><input type="number" step="0.01" min="0" name="discount_percent" class="form-control" value="<?= htmlspecialchars($quotation['discount_percent'] ?? 0) ?>"></div></div>
 </div></div>
 <div class="quotation-edit-total"><ul>
 <li><h4>Items Subtotal</h4><h5>₹ <?= number_format((float)($quotation['total_amount'] ?? 0), 2) ?></h5></li>
-<li><h4>Margin</h4><h5>₹ <?= number_format((float)($quotation['total_amount'] ?? 0) * ((float)($quotation['margin_percent'] ?? 0) / 100), 2) ?></h5></li>
-<li><h4>Discount</h4><h5>₹ <?= number_format((float)($quotation['total_amount'] ?? 0) * ((float)($quotation['discount_percent'] ?? 0) / 100), 2) ?></h5></li>
+<li><h4>Transport / Logistics</h4><h5>+ ₹ <?= number_format((float)($quotation['transport_charges'] ?? 0), 2) ?></h5></li>
+<li><h4>Discount (<?= number_format((float)($quotation['discount_percent'] ?? 0), 1) ?>%)</h4><h5>- ₹ <?= number_format((float)($quotation['total_amount'] ?? 0) * ((float)($quotation['discount_percent'] ?? 0) / 100), 2) ?></h5></li>
 <li class="total"><h4>Grand Total</h4><h5>₹ <?= number_format((float)($quotation['grand_total'] ?? 0), 2) ?></h5></li>
 </ul></div>
 <div class="quotation-edit-actions"><button type="submit" class="btn btn-submit">Update Quotation</button><a href="quotation_list.php" class="btn btn-cancel">Cancel</a></div></form>

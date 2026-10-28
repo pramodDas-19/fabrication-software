@@ -111,7 +111,7 @@ $items = $conn->query("
         </div>
         <div class="doc-title">
             <h2>Quotation</h2>
-            <p><strong>No:</strong> QTN-<?= str_pad($quotation_id, 4, '0', STR_PAD_LEFT) ?></p>
+            <p><strong>No:</strong> <?= htmlspecialchars(!empty($q['quotation_number']) ? $q['quotation_number'] : ('QTN-' . str_pad($quotation_id, 4, '0', STR_PAD_LEFT))) ?></p>
             <p><strong>Date:</strong> <?= date('d M Y', strtotime($q['created_at'])) ?></p>
             <p><strong>Status:</strong> <?= strtoupper($q['status'] ?? 'DRAFT') ?></p>
         </div>
@@ -186,15 +186,35 @@ $items = $conn->query("
                 <span>₹<?= number_format($subtotal, 2) ?></span>
             </div>
             <?php
-            $grand = (float)($q['grand_total'] ?? $subtotal);
-            $diff = $grand - $subtotal;
-            if (abs($diff) > 0.01):
+            $logistics = (float)($q['transport_charges'] ?? 0);
+            $discountPct = (float)($q['discount_percent'] ?? 0);
+            $discountAmt = $subtotal * ($discountPct / 100);
+            $grand = (float)($q['grand_total'] ?? ($subtotal + $logistics - $discountAmt));
+            $otherDiff = $grand - ($subtotal + $logistics - $discountAmt);
+            $taxInclusive18 = $grand * 0.18;
             ?>
+            <?php if ($logistics > 0): ?>
             <div class="total-row">
-                <span>Adjustment / Tax:</span>
-                <span><?= ($diff > 0 ? '+' : '') ?>₹<?= number_format($diff, 2) ?></span>
+                <span>Transport / Logistics:</span>
+                <span>+ ₹<?= number_format($logistics, 2) ?></span>
             </div>
             <?php endif; ?>
+            <?php if ($discountAmt > 0): ?>
+            <div class="total-row">
+                <span>Discount <?= $discountPct > 0 ? '(' . number_format($discountPct, 1) . '%)' : '' ?>:</span>
+                <span style="color: #dc2626;">- ₹<?= number_format($discountAmt, 2) ?></span>
+            </div>
+            <?php endif; ?>
+            <?php if (abs($otherDiff) > 0.01): ?>
+            <div class="total-row">
+                <span>Adjustment:</span>
+                <span><?= ($otherDiff > 0 ? '+' : '-') ?> ₹<?= number_format(abs($otherDiff), 2) ?></span>
+            </div>
+            <?php endif; ?>
+            <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
+                <span>18% Tax Inclusive Value (Display Only):</span>
+                <span>₹<?= number_format($taxInclusive18, 2) ?></span>
+            </div>
             <div class="total-row grand">
                 <span>Grand Total:</span>
                 <span>₹<?= number_format($grand, 2) ?></span>
@@ -203,7 +223,7 @@ $items = $conn->query("
     </div>
 
     <div class="footer">
-        <p>Thank you for your business! For inquiries, please reference Quotation #QTN-<?= str_pad($quotation_id, 4, '0', STR_PAD_LEFT) ?>.</p>
+        <p>Thank you for your business! For inquiries, please reference Quotation #<?= htmlspecialchars(!empty($q['quotation_number']) ? $q['quotation_number'] : ('QTN-' . str_pad($quotation_id, 4, '0', STR_PAD_LEFT))) ?>.</p>
     </div>
 </div>
 

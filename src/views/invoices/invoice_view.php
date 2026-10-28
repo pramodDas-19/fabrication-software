@@ -14,11 +14,12 @@ if ($invoice_id <= 0) {
     die("Invalid Invoice ID.");
 }
 
-// Handle payment status toggle
+// Handle payment & delivery status toggle
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['update_payment'])) {
     $newStatus = $conn->real_escape_string($_POST['payment_status'] ?? 'unpaid');
     $newMethod = $conn->real_escape_string($_POST['payment_method'] ?? 'cash');
-    $conn->query("UPDATE sales_invoices SET payment_status = '$newStatus', payment_method = '$newMethod' WHERE id = $invoice_id");
+    $newDelivery = $conn->real_escape_string($_POST['delivery_status'] ?? 'pending');
+    $conn->query("UPDATE sales_invoices SET payment_status = '$newStatus', payment_method = '$newMethod', delivery_status = '$newDelivery' WHERE id = $invoice_id");
     header("Location: invoice_view.php?id=$invoice_id&updated=1");
     exit;
 }
@@ -182,10 +183,14 @@ $isConverted = !empty($inv['quotation_id']);
               <?php endif; ?>
             </div>
           </div>
-          <div class="text-end">
-            <span class="badge" style="font-size: 14px; padding: 8px 16px; border-radius: 20px; background: <?= $inv['payment_status'] === 'paid' ? '#10b981' : '#f59e0b' ?>; color:#fff;">
-              <i class="fas <?= $inv['payment_status'] === 'paid' ? 'fa-check-circle' : 'fa-hourglass-half' ?> me-1"></i>
+          <div class="text-end d-flex flex-wrap gap-2 justify-content-end">
+            <span class="badge" style="font-size: 14px; padding: 8px 16px; border-radius: 20px; background: <?= $inv['payment_status'] === 'paid' ? '#10b981' : ($inv['payment_status'] === 'partial' ? '#6366f1' : '#f59e0b') ?>; color:#fff;">
+              <i class="fas <?= $inv['payment_status'] === 'paid' ? 'fa-check-circle' : ($inv['payment_status'] === 'partial' ? 'fa-adjust' : 'fa-hourglass-half') ?> me-1"></i>
               Payment: <?= strtoupper(htmlspecialchars($inv['payment_status'])) ?>
+            </span>
+            <span class="badge" style="font-size: 14px; padding: 8px 16px; border-radius: 20px; background: <?= ($inv['delivery_status'] ?? 'pending') === 'delivered' ? '#0f766e' : (($inv['delivery_status'] ?? '') === 'dispatched' ? '#0284c7' : '#64748b') ?>; color:#fff;">
+              <i class="fas <?= ($inv['delivery_status'] ?? 'pending') === 'delivered' ? 'fa-truck-check' : (($inv['delivery_status'] ?? '') === 'dispatched' ? 'fa-truck' : 'fa-box') ?> me-1"></i>
+              Delivery: <?= strtoupper(htmlspecialchars($inv['delivery_status'] ?? 'pending')) ?>
             </span>
           </div>
         </div>
@@ -215,16 +220,24 @@ $isConverted = !empty($inv['quotation_id']);
           <div class="col-md-6 col-12">
             <div class="p-3" style="background: #f8fafc; border-radius: 10px; border: 1px solid #e2e8f0; height: 100%;">
               <h6 style="color: #1e5aa8; font-weight: 700; margin-bottom: 12px;">
-                <i class="fas fa-credit-card me-1"></i> Payment & Billing Details
+                <i class="fas fa-credit-card me-1"></i> Payment & Delivery Status
               </h6>
               <form method="post" class="row g-2 align-items-center">
                 <input type="hidden" name="update_payment" value="1">
-                <div class="col-sm-5 col-12">
-                  <label class="form-label" style="font-size: 11px; text-transform: uppercase; font-weight: 600; color: #64748b;">Status</label>
+                <div class="col-sm-4 col-12">
+                  <label class="form-label" style="font-size: 11px; text-transform: uppercase; font-weight: 600; color: #64748b;">Payment</label>
                   <select name="payment_status" class="form-select form-select-sm" style="font-weight: 600;">
                     <option value="unpaid" <?= $inv['payment_status'] === 'unpaid' ? 'selected' : '' ?>>Unpaid</option>
                     <option value="paid" <?= $inv['payment_status'] === 'paid' ? 'selected' : '' ?>>Paid</option>
                     <option value="partial" <?= $inv['payment_status'] === 'partial' ? 'selected' : '' ?>>Partially Paid</option>
+                  </select>
+                </div>
+                <div class="col-sm-4 col-12">
+                  <label class="form-label" style="font-size: 11px; text-transform: uppercase; font-weight: 600; color: #64748b;">Delivery</label>
+                  <select name="delivery_status" class="form-select form-select-sm" style="font-weight: 600;">
+                    <option value="pending" <?= ($inv['delivery_status'] ?? 'pending') === 'pending' ? 'selected' : '' ?>>Pending</option>
+                    <option value="dispatched" <?= ($inv['delivery_status'] ?? '') === 'dispatched' ? 'selected' : '' ?>>Dispatched</option>
+                    <option value="delivered" <?= ($inv['delivery_status'] ?? '') === 'delivered' ? 'selected' : '' ?>>Delivered</option>
                   </select>
                 </div>
                 <div class="col-sm-4 col-12">
@@ -237,9 +250,9 @@ $isConverted = !empty($inv['quotation_id']);
                     <option value="credit" <?= $inv['payment_method'] === 'credit' ? 'selected' : '' ?>>Credit</option>
                   </select>
                 </div>
-                <div class="col-sm-3 col-12 d-flex align-items-end">
-                  <button type="submit" class="btn btn-sm btn-outline-primary w-100" style="margin-top: 24px; font-weight: 600;">
-                    Update
+                <div class="col-12 mt-2 text-end">
+                  <button type="submit" class="btn btn-sm btn-outline-primary" style="font-weight: 600; padding: 5px 16px;">
+                    Update Status
                   </button>
                 </div>
               </form>

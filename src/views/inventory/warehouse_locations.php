@@ -330,57 +330,167 @@ if ($allLocsQuery) {
     </div>
 </div>
 
-<!-- Legend -->
-<div class="legend">
-    <div class="legend-item">
-        <div class="legend-color occupied"></div>
-        <span>Occupied (Full)</span>
-    </div>
-    <div class="legend-item">
-        <div class="legend-color partial"></div>
-        <span>Partial (Some Space)</span>
-    </div>
-    <div class="legend-item">
-        <div class="legend-color empty"></div>
-        <span>Empty (Available)</span>
+<!-- Search & Filter Bar -->
+<div class="card mb-4" style="border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(0,0,0,0.02);">
+    <div class="card-body p-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-5 col-12">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0" style="border-color: #cbd5e1;">
+                        <i class="fas fa-search text-muted"></i>
+                    </span>
+                    <input type="text" id="locSearchInput" class="form-control border-start-0" placeholder="Search by location code, row, description..." style="border-color: #cbd5e1; font-size: 13px;">
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <select id="locStatusFilter" class="form-select" style="border-color: #cbd5e1; font-size: 13px;">
+                    <option value="all">All Statuses (<?= $totalCount ?>)</option>
+                    <option value="occupied">Occupied (<?= $occupiedCount ?>)</option>
+                    <option value="partial">Partial (<?= $partialCount ?>)</option>
+                    <option value="empty">Empty (<?= $emptyCount ?>)</option>
+                </select>
+            </div>
+            <div class="col-md-4 col-6 text-end">
+                <span class="text-muted" style="font-size: 13px;">Showing <strong id="locVisibleCount"><?= $totalCount ?></strong> locations</span>
+            </div>
+        </div>
     </div>
 </div>
 
-<!-- Warehouse Grid -->
-<div class="warehouse-grid">
-    <?php if (empty($locationsByRow)): ?>
-        <div class="alert alert-info w-100">No warehouse locations configured yet. Click 'Add Location' to create your first coordinate.</div>
-    <?php else: ?>
-        <?php foreach ($locationsByRow as $rowName => $locList): ?>
-            <div class="warehouse-section">
-                <div class="warehouse-section-header">
-                    <h3><?= htmlspecialchars($rowName) ?></h3>
-                    <span style="font-size: 12px; opacity: 0.9;"><?= count($locList) ?> Locations</span>
-                </div>
-                <div class="warehouse-section-body">
-                    <div class="location-grid">
-                        <?php foreach ($locList as $locItem): ?>
-                            <?php 
-                                $lCode = htmlspecialchars($locItem['location_code']);
-                                $lStatus = strtolower($locItem['status'] ?? 'empty');
-                                $lDesc = htmlspecialchars($locItem['description'] ?: ($lStatus === 'empty' ? 'Available' : 'Stored Items'));
-                            ?>
-                            <div class="location-cell <?= $lStatus ?>" onclick="viewLocationDetails('<?= $lCode ?>')">
-                                <div class="location-actions">
-                                    <button class="location-action-btn edit" title="Edit location" onclick="event.stopPropagation(); editLocation('<?= $lCode ?>')">✎</button>
-                                    <button class="location-action-btn delete" title="Delete location" onclick="event.stopPropagation(); deleteLocation('<?= $lCode ?>')">🗑</button>
+<!-- Warehouse Locations List / Table View -->
+<div class="card" style="border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 3px 12px rgba(30,90,168,0.03);">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="locationsListTable" style="font-size: 13px;">
+            <thead style="background: #ebf5fb; border-bottom: 2px solid #5dade2; color: #1a5276; font-size: 11px; font-weight: 700; text-transform: uppercase;">
+                <tr>
+                    <th style="width: 50px; padding: 14px 16px;">#</th>
+                    <th style="min-width: 130px;">Location Code</th>
+                    <th style="min-width: 170px;">Row / Zone Area</th>
+                    <th>Description & Notes</th>
+                    <th style="width: 110px; text-align: right;">Capacity</th>
+                    <th style="width: 110px; text-align: right;">Used</th>
+                    <th style="width: 110px; text-align: right;">Available</th>
+                    <th style="width: 130px;">Occupancy</th>
+                    <th style="width: 110px; text-align: center;">Status</th>
+                    <th style="width: 120px; text-align: end; padding-right: 16px;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php 
+                $locIndex = 1;
+                if (!empty($locationsByRow)):
+                    foreach ($locationsByRow as $rowName => $locList):
+                        foreach ($locList as $locItem):
+                            $lCode = htmlspecialchars($locItem['location_code']);
+                            $lStatus = strtolower($locItem['status'] ?? 'empty');
+                            $cap = (int)($locItem['capacity'] ?? 0);
+                            $used = (int)($locItem['used_units'] ?? 0);
+                            $avail = max(0, $cap - $used);
+                            $pct = ($cap > 0) ? min(100, round(($used / $cap) * 100)) : 0;
+                            $lDesc = htmlspecialchars($locItem['description'] ?: 'Standard storage coordinate');
+                            $statusBadgeClass = ($lStatus === 'occupied') ? 'bg-success' : (($lStatus === 'partial') ? 'bg-warning text-dark' : 'bg-secondary');
+                            $barColor = ($lStatus === 'occupied') ? '#10b981' : (($lStatus === 'partial') ? '#f59e0b' : '#94a3b8');
+                ?>
+                    <tr class="loc-row" 
+                        data-code="<?= strtolower($lCode) ?>" 
+                        data-row="<?= strtolower(htmlspecialchars($rowName)) ?>" 
+                        data-desc="<?= strtolower($lDesc) ?>" 
+                        data-status="<?= $lStatus ?>">
+                        <td style="padding: 14px 16px; color: #64748b;"><?= $locIndex++ ?></td>
+                        <td>
+                            <a href="javascript:void(0);" onclick="viewLocationDetails('<?= $lCode ?>')" style="font-weight: 700; color: #1E5AA8; font-size: 14px; text-decoration: none;">
+                                <i class="fas fa-map-marker-alt me-1 text-danger"></i> <?= $lCode ?>
+                            </a>
+                        </td>
+                        <td>
+                            <strong><?= htmlspecialchars($rowName) ?></strong>
+                        </td>
+                        <td style="color: #475569;">
+                            <?= $lDesc ?>
+                        </td>
+                        <td style="text-align: right; font-weight: 600; color: #1e293b;"><?= $cap ?></td>
+                        <td style="text-align: right; font-weight: 600; color: #0284c7;"><?= $used ?></td>
+                        <td style="text-align: right; font-weight: 600; color: #16a34a;"><?= $avail ?></td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="progress flex-grow-1" style="height: 6px; background: #e2e8f0; border-radius: 4px;">
+                                    <div class="progress-bar" style="width: <?= $pct ?>%; background: <?= $barColor ?>;"></div>
                                 </div>
-                                <div class="location-code"><?= $lCode ?></div>
-                                <div class="location-status"><?= ucfirst($lStatus) ?></div>
-                                <div class="location-items"><?= $lDesc ?></div>
+                                <span style="font-size: 11px; font-weight: 600; color: #64748b; min-width: 30px; text-align: right;"><?= $pct ?>%</span>
                             </div>
-                        <?php endforeach; ?>
-                    </div>
-                </div>
-            </div>
-        <?php endforeach; ?>
-    <?php endif; ?>
+                        </td>
+                        <td style="text-align: center;">
+                            <span class="badge <?= $statusBadgeClass ?>" style="padding: 5px 10px; font-size: 11px; text-transform: uppercase; font-weight: 700;">
+                                <?= ucfirst($lStatus) ?>
+                            </span>
+                        </td>
+                        <td style="text-align: end; padding-right: 16px;">
+                            <div class="btn-group" role="group">
+                                <button type="button" class="btn btn-sm btn-outline-primary" title="View Stored Products" onclick="viewLocationDetails('<?= $lCode ?>')">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-info" title="Edit Location" onclick="editLocation('<?= $lCode ?>')">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" title="Delete Location" onclick="deleteLocation('<?= $lCode ?>')">
+                                    <i class="fas fa-trash-alt"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                <?php 
+                        endforeach;
+                    endforeach;
+                else: 
+                ?>
+                    <tr>
+                        <td colspan="10" class="text-center py-5 text-muted">
+                            <i class="fas fa-warehouse fa-3x mb-3 text-secondary" style="opacity: 0.3;"></i>
+                            <h5>No warehouse locations configured yet.</h5>
+                            <p>Click 'Add Location' above to create your first coordinate.</p>
+                        </td>
+                    </tr>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('locSearchInput');
+    const statusFilter = document.getElementById('locStatusFilter');
+    const countEl = document.getElementById('locVisibleCount');
+
+    function filterLocations() {
+        const query = (searchInput.value || '').toLowerCase().trim();
+        const selectedStatus = (statusFilter.value || 'all').toLowerCase();
+        let visible = 0;
+
+        document.querySelectorAll('.loc-row').forEach(row => {
+            const code = row.dataset.code || '';
+            const rowName = row.dataset.row || '';
+            const desc = row.dataset.desc || '';
+            const status = row.dataset.status || '';
+
+            const matchesQuery = !query || code.includes(query) || rowName.includes(query) || desc.includes(query);
+            const matchesStatus = (selectedStatus === 'all') || (status === selectedStatus);
+
+            if (matchesQuery && matchesStatus) {
+                row.style.display = '';
+                visible++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        if (countEl) countEl.textContent = visible;
+    }
+
+    if (searchInput) searchInput.addEventListener('input', filterLocations);
+    if (statusFilter) statusFilter.addEventListener('change', filterLocations);
+});
+</script>
 
 </div>
 </div>

@@ -146,17 +146,10 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         </div>
                     </div>
 
-                    <div class="col-lg-6 col-sm-6 col-12">
+                    <div class="col-lg-12 col-sm-12 col-12">
                         <div class="form-group">
                             <label>Brand</label>
                             <input type="text" name="brand" class="form-control" placeholder="e.g., Tata Steel, JSW">
-                        </div>
-                    </div>
-
-                    <div class="col-lg-6 col-sm-6 col-12">
-                        <div class="form-group">
-                            <label>Quality / Grade</label>
-                            <input type="text" name="quality_grade" class="form-control" placeholder="e.g., Grade A, Mild Steel, IS 2062">
                         </div>
                     </div>
                 </div>
