@@ -139,6 +139,55 @@ if ($products_res) {
         margin-top: 10px;
         transition: opacity 0.2s;
     }
+    /* Select2 in invoice items table */
+    .items-table .select2-container {
+        width: 100% !important;
+    }
+    .items-table .select2-container .select2-selection--single {
+        height: 38px !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 6px !important;
+        display: flex;
+        align-items: center;
+        background: #ffffff;
+    }
+    .items-table .select2-container--default .select2-selection--single .select2-selection__rendered {
+        line-height: 36px !important;
+        padding-left: 10px !important;
+        font-size: 13px !important;
+        color: #1e293b;
+    }
+    .items-table .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 36px !important;
+        right: 8px !important;
+    }
+    .items-table .select2-container--focus .select2-selection--single,
+    .items-table .select2-container--open .select2-selection--single {
+        border-color: #1E5AA8 !important;
+        box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.15) !important;
+    }
+    .select2-dropdown {
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 8px !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+        z-index: 9999 !important;
+    }
+    .select2-search--dropdown {
+        padding: 8px !important;
+    }
+    .select2-search--dropdown .select2-search__field {
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 6px !important;
+        padding: 6px 10px !important;
+        outline: none !important;
+        font-size: 13px !important;
+        width: 100% !important;
+    }
+    .select2-container--default .select2-results__option--highlighted[aria-selected] {
+        background: #1E5AA8 !important;
+        color: #ffffff !important;
+    }
+
     .btn-gradient-submit:hover {
         color: #fff;
         opacity: 0.95;
@@ -180,9 +229,9 @@ if ($products_res) {
                 <div class="inv-card">
                     <div class="inv-card-header">
                         <h5><i class="fas fa-user-check"></i> Customer Information</h5>
-                        <a href="../customers/add_customer.php?return_to=create_invoice" class="btn btn-sm btn-outline-primary" style="border-radius: 6px; font-size: 12px;">
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#newCustomerModal" style="border-radius: 6px; font-size: 12px;">
                             <i class="fas fa-user-plus me-1"></i> New Customer
-                        </a>
+                        </button>
                     </div>
 
                     <div class="row">
@@ -231,7 +280,7 @@ if ($products_res) {
                         <table class="table items-table" id="invoiceProductsTable">
                             <thead>
                                 <tr>
-                                    <th style="min-width: 240px;">Material / Product</th>
+                                    <th style="min-width: 280px;">Material / Product</th>
                                     <th style="width: 100px;">Unit Mode</th>
                                     <th style="width: 95px;">Base Rate</th>
                                     <th style="width: 85px;">+/- Adj.</th>
@@ -407,9 +456,80 @@ if ($products_res) {
 </div>
 </div>
 
+<!-- Modal: Add New Customer Quick Popup -->
+<div class="modal fade" id="newCustomerModal" tabindex="-1" aria-labelledby="newCustomerModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px rgba(0,0,0,0.15);">
+            <div class="modal-header" style="background: linear-gradient(135deg, #1E5AA8 0%, #3b82f6 100%); color: #fff;">
+                <h5 class="modal-title" id="newCustomerModalLabel" style="font-size: 16px; font-weight: 700; color: #fff;">
+                    <i class="fas fa-user-plus me-1"></i> Add New Customer
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="quickCustomerForm">
+                <div class="modal-body" style="padding: 20px;">
+                    <div class="mb-3">
+                        <label class="form-label font-weight-bold" style="font-size: 13px; color: #334155;">Customer Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" class="form-control" required placeholder="e.g., Rajesh Sharma / Apex Infra">
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" style="font-size: 13px; color: #334155;">Phone Number</label>
+                            <input type="text" name="phone" class="form-control" placeholder="e.g., 9876543210">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" style="font-size: 13px; color: #334155;">Company / Firm Name</label>
+                            <input type="text" name="company" class="form-control" placeholder="e.g., Apex Constructions">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" style="font-size: 13px; color: #334155;">Contact Person</label>
+                            <input type="text" name="contact_person" class="form-control" placeholder="e.g., Procurement Manager">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" style="font-size: 13px; color: #334155;">GST / Notes</label>
+                            <input type="text" name="additional_info" class="form-control" placeholder="e.g., GSTIN / Site notes">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" style="font-size: 13px; color: #334155;">Billing Address</label>
+                        <textarea name="address" class="form-control" rows="2" placeholder="e.g., Plot 12, Industrial Area, Pune"></textarea>
+                    </div>
+                    <div id="quickCustomerError" class="alert alert-danger py-2 mt-2" style="display:none; font-size:13px;"></div>
+                </div>
+                <div class="modal-footer" style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 12px 20px;">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="saveQuickCustomerBtn" style="font-weight: 600;">
+                        <i class="fas fa-check me-1"></i> Save & Select Customer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
 
 <script>
+function initProductSelect2(context) {
+    const target = context ? $(context).find('.product_select') : $('.product_select');
+    target.each(function() {
+        if ($(this).hasClass('select2-hidden-accessible')) {
+            $(this).select2('destroy');
+        }
+        $(this).select2({
+            placeholder: '-- Search & Select Material --',
+            allowClear: true,
+            width: '100%'
+        });
+        $(this).off('select2:open').on('select2:open', function() {
+            const sf = document.querySelector('.select2-container--open .select2-search__field');
+            if (sf) sf.focus();
+        });
+    });
+}
+
 $(document).ready(function() {
     // Customer Selection handler
     $('#customer_select').on('change', function() {
@@ -451,6 +571,59 @@ $(document).ready(function() {
             $('#client_phone, #client_company, #client_address, #contact_person').val('');
             $('#customerPreview').slideUp(200);
         }
+    });
+
+    initProductSelect2();
+
+    // Handle Quick Customer Form Submit via AJAX
+    $('#quickCustomerForm').on('submit', function(e) {
+        e.preventDefault();
+        const $form = $(this);
+        const $btn = $('#saveQuickCustomerBtn');
+        const $err = $('#quickCustomerError');
+        $err.hide();
+
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Saving…');
+
+        $.ajax({
+            url: '/api/add_customer_ajax.php',
+            type: 'POST',
+            data: $form.serialize(),
+            dataType: 'json',
+            success: function(res) {
+                $btn.prop('disabled', false).html('<i class="fas fa-check me-1"></i> Save & Select Customer');
+                if (res.error) {
+                    $err.text(res.error).show();
+                    return;
+                }
+
+                // Format label
+                let label = res.name;
+                if (res.company) label += ' (' + res.company + ')';
+                if (res.phone) label += ' - ' + res.phone;
+
+                // Add to customer select and select it
+                const newOpt = new Option(label, res.id, true, true);
+                $('#customer_select').append(newOpt).val(res.id).trigger('change');
+
+                // Close modal
+                const modalEl = document.getElementById('newCustomerModal');
+                const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                modal.hide();
+
+                // Reset form
+                $form[0].reset();
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false).html('<i class="fas fa-check me-1"></i> Save & Select Customer');
+                let msg = 'Failed to save customer.';
+                try {
+                    const parsed = JSON.parse(xhr.responseText);
+                    if (parsed.error) msg = parsed.error;
+                } catch(err) {}
+                $err.text(msg).show();
+            }
+        });
     });
 
     if ($('#customer_select').val()) {
@@ -578,12 +751,14 @@ $('#margin, #discount').on('input', recalcAll);
 $('#add_product').click(function () {
     let row = $('.product_row:first').clone();
     row.find('input').val('');
-    row.find('select').val('');
+    row.find('.select2-container').remove();
+    row.find('select.product_select').removeClass('select2-hidden-accessible').val('').show();
     row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
     row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
     row.find('.stock-warning').hide();
-    row.removeData('stock');
+    row.removeData('stock').removeData('mode').removeData('weight');
     $('#product_rows').append(row);
+    initProductSelect2(row);
 });
 
 // Remove Row

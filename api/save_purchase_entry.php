@@ -31,13 +31,13 @@ $dueDate         = trim($conn->real_escape_string($_POST['due_date'] ?? ''));
 $taxRate         = (float)($_POST['tax_rate'] ?? 0);
 $discount        = (float)($_POST['discount'] ?? 0);
 
-if ($supplierName === '' || $invoiceNumber === '' || $invoiceDate === '' || $deliveryDetails === '' || $driverName === '' || $vehicleNumber === '') {
-    echo json_encode(['status' => 'error', 'message' => 'Supplier, Invoice Number, Invoice Date, Delivery Details, Driver Name and Vehicle Number are required.']);
+if ($supplierName === '' || $invoiceNumber === '' || $invoiceDate === '') {
+    echo json_encode(['status' => 'error', 'message' => 'Supplier, Invoice Number, and Invoice Date are required.']);
     exit;
 }
 
 $approvalMode   = trim($_POST['approval_mode'] ?? 'direct');
-$approvalStatus = ($approvalMode === 'request_approval') ? 'pending_approval' : 'approved';
+$approvalStatus = 'pending_approval';
 
 // --- Line items (one purchase invoice can contain multiple products) ---
 $productIds       = $_POST['product_id'] ?? [];
@@ -154,11 +154,12 @@ try {
         $rate            = $item['rate'];
         $storageLocation = $item['location'];
         $notes           = $item['notes'];
+        $infoPayload     = json_encode(['storage_location' => $storageLocation, 'notes' => $notes]);
 
         $sql_item = "INSERT INTO purchase_items
             (invoice_id, purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
             VALUES
-            ($invoiceId, $invoiceId, $productId, '$mode', $quantity, $weight, $rate, $cost, $cost, '$notes')";
+            ($invoiceId, $invoiceId, $productId, '$mode', $quantity, $weight, $rate, $cost, $cost, '" . $conn->real_escape_string($infoPayload) . "')";
 
         if (!$conn->query($sql_item)) {
             throw new Exception($conn->error());

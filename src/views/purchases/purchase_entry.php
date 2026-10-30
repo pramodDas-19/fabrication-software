@@ -211,6 +211,54 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
         min-height: 80px;
     }
 
+    /* Select2 custom styling */
+    .select2-container {
+        width: 100% !important;
+    }
+    .select2-container .select2-selection--single {
+        height: 44px !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
+        display: flex;
+        align-items: center;
+        background: white;
+    }
+    .select2-container--default .select2-selection--single .select2-selection__rendered {
+        line-height: 42px !important;
+        padding-left: 14px !important;
+        font-size: 14px;
+        color: var(--text);
+    }
+    .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 42px !important;
+        right: 10px !important;
+    }
+    .select2-container--focus .select2-selection--single,
+    .select2-container--open .select2-selection--single {
+        border-color: var(--primary) !important;
+        box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.1) !important;
+    }
+    .select2-dropdown {
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+        z-index: 9999 !important;
+    }
+    .select2-search--dropdown {
+        padding: 8px !important;
+    }
+    .select2-search--dropdown .select2-search__field {
+        border: 1px solid var(--border) !important;
+        border-radius: 6px !important;
+        padding: 8px 12px !important;
+        outline: none !important;
+        width: 100% !important;
+    }
+    .select2-container--default .select2-results__option--highlighted[aria-selected] {
+        background: var(--primary) !important;
+        color: white !important;
+    }
+
     /* Buttons */
     .btn-group {
         display: flex;
@@ -469,23 +517,23 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     </div>
                     <div class="form-row span-2">
                         <div class="form-group">
-                            <label>Delivery Details <span class="required">*</span></label>
-                            <textarea name="delivery_details" class="form-control" required placeholder="e.g., Material unloaded safely in yard">Material unloaded and inspected at primary warehouse.</textarea>
+                            <label>Delivery Details</label>
+                            <textarea name="delivery_details" class="form-control" placeholder="e.g., Material unloaded safely in yard"></textarea>
                         </div>
                         <div class="form-group">
-                            <label>Driver Name <span class="required">*</span></label>
-                            <input type="text" name="driver_name" class="form-control" required value="Warehouse Logistics Driver">
+                            <label>Driver Name</label>
+                            <input type="text" name="driver_name" class="form-control" placeholder="e.g., Logistics Driver Name">
                         </div>
                     </div>
                     <div class="form-row">
                         
                         <div class="form-group">
-                            <label>Vehicle Number <span class="required">*</span></label>
-                            <input type="text" name="vehicle_number" class="form-control" required placeholder="e.g., MH-12-AB-1234" value="MH-12-TRUCK-01">
+                            <label>Vehicle Number</label>
+                            <input type="text" name="vehicle_number" class="form-control" placeholder="e.g., MH-12-AB-1234">
                         </div>
                         <div class="form-group">
                             <label>Driver Contact</label>
-                            <input type="text" name="driver_contact" class="form-control" placeholder="e.g., 9876543210" value="9876543210">
+                            <input type="text" name="driver_contact" class="form-control" placeholder="e.g., 9876543210">
                         </div>
                     </div>
                 </div>
@@ -507,7 +555,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         <div class="form-row span-3">
                             <div class="form-group">
                                 <label>Product <span class="required">*</span></label>
-                                <select id="lineProduct" class="form-control">
+                                <select id="lineProduct" class="form-control select2">
                                     <option value="">Loading products…</option>
                                 </select>
                             </div>
@@ -648,14 +696,14 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                     <div class="form-group" style="margin-top: 20px;">
                         <label>⚠️ Unified Pricing Rule:</label>
                         <div style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 12px; font-size: 13px; color: #856404;">
-                            When committed, the system automatically updates the selling price for ALL existing stock of each product to match its new purchase rate. Submitting for admin approval will hold stock updates until approved.
+                            Submitting this purchase entry will forward it to the Admin Approval queue. Stock and warehouse locations will be updated once approved by the Admin.
                         </div>
                     </div>
                 </div>
                 <div class="btn-group">
                     <button type="button" class="btn btn-secondary" onclick="goToStep(2)">← Back</button>
-                    <button type="button" class="btn btn-warning" style="background:#f59e0b; color:#fff; border:none; font-weight:600;" onclick="savePurchaseEntry('request_approval')">⏳ Submit for Admin Approval</button>
-                    <button type="button" class="btn btn-success" onclick="savePurchaseEntry('direct')">✓ Save & Commit Stock</button>
+                    <button type="button" class="btn btn-primary" onclick="savePurchaseEntry('request_approval')">⏳ Submit for Admin Approval</button>
+
                 </div>
             </div>
         </div>
@@ -703,6 +751,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 </div>
 
 <script src="<?= $assets_path ?>js/jquery-3.6.0.min.js"></script>
+<script src="<?= $assets_path ?>plugins/select2/js/select2.min.js"></script>
 <script src="<?= $assets_path ?>js/bootstrap.bundle.min.js"></script>
 <script src="<?= $assets_path ?>js/feather.min.js"></script>
 <script src="<?= $assets_path ?>js/jquery.slimscroll.min.js"></script>
@@ -763,7 +812,7 @@ document.addEventListener('DOMContentLoaded', function() {
     loadLocations();
     renderItemsTable();
 
-    document.getElementById('lineProduct').addEventListener('change', function() {
+    $('#lineProduct').on('change', function() {
         const prod = lineProductsMap[this.value];
         const categoryInput = document.getElementById('lineCategory');
         const subcategoryInput = document.getElementById('lineSubcategory');
@@ -808,6 +857,21 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
+function initProductSelect2() {
+    if ($('#lineProduct').hasClass('select2-hidden-accessible')) {
+        $('#lineProduct').select2('destroy');
+    }
+    $('#lineProduct').select2({
+        placeholder: 'Search and select product...',
+        allowClear: true,
+        width: '100%'
+    });
+    $('#lineProduct').off('select2:open').on('select2:open', function() {
+        const searchField = document.querySelector('.select2-container--open .select2-search__field');
+        if (searchField) searchField.focus();
+    });
+}
+
 function loadLineProducts() {
     const sel = document.getElementById('lineProduct');
     sel.innerHTML = '<option value="">Loading products…</option>';
@@ -820,10 +884,12 @@ function loadLineProducts() {
 
         if (prods.length === 0) {
             sel.innerHTML = '<option value="">No products available.</option>';
+            initProductSelect2();
             return;
         }
-        sel.innerHTML = '<option value="">Select product</option>' +
+        sel.innerHTML = '<option value="">Search or select product...</option>' +
             prods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.size ? ' - ' + escapeHtml(p.size) : ''} (Stock: ${p.stock})</option>`).join('');
+        initProductSelect2();
     });
 }
 
@@ -845,6 +911,7 @@ function loadLocations() {
 function resetProductSelection() {
     const prodSel = document.getElementById('lineProduct');
     prodSel.value = '';
+    $('#lineProduct').val('').trigger('change.select2');
     document.getElementById('lineCategory').value = '';
     document.getElementById('lineSubcategory').value = '';
     document.getElementById('lineProductInfo').style.display = 'none';
@@ -978,6 +1045,9 @@ function goToStep(step) {
     document.getElementById(`step${currentStep}-indicator`).classList.add('active');
 
     updateStepDisplays();
+    if (step === 2) {
+        initProductSelect2();
+    }
 }
 
 function validateCurrentStep() {
