@@ -160,6 +160,9 @@ $isConverted = !empty($inv['quotation_id']);
         </h4>
       </div>
       <div class="d-flex gap-2">
+        <a href="invoice_edit.php?id=<?= $invoice_id ?>" class="btn btn-warning text-dark" style="border-radius: 8px; font-weight: 700;">
+          <i class="fas fa-edit me-1"></i> Edit Invoice
+        </a>
         <a href="invoice_print.php?id=<?= $invoice_id ?>" target="_blank" class="btn btn-primary" style="border-radius: 8px; font-weight: 600; background: #0f766e; border: none;">
           <i class="fas fa-print me-1"></i> Print / Download Tax Invoice
         </a>

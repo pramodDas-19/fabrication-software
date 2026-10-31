@@ -373,74 +373,65 @@ if ($products_res) {
                 <div class="quote-card">
                     <div class="quote-card-header">
                         <h5><i class="fas fa-layer-group"></i> Materials & Line Items</h5>
-                        <span class="text-muted" style="font-size: 12px;">Add materials, specify quantity & adjustments</span>
+                        <span class="text-muted" style="font-size: 12px;">Add materials, specify quantity & rates</span>
                     </div>
 
-                    <div class="table-responsive">
-                        <table class="table items-table" id="quotationProductsTable">
-                            <thead>
-                                <tr>
-                                    <th style="min-width: 280px;">Material / Product</th>
-                                    <th style="width: 100px;">Unit Mode</th>
-                                    <th style="width: 95px;">Base Rate</th>
-                                    <th style="width: 85px;">+/- Adj.</th>
-                                    <th style="width: 95px;">Final Rate</th>
-                                    <th style="width: 85px;">Quantity</th>
-                                    <th style="width: 110px;">Subtotal (₹)</th>
-                                    <th style="width: 40px;"></th>
-                                </tr>
-                            </thead>
-                            <tbody id="product_rows">
-                                <tr class="product_row">
-                                    <td>
-                                        <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
-                                            <option value="">-- Select Material --</option>
-                                            <?php foreach ($all_products as $p): ?>
-                                                <option value="<?= $p['product_id'] ?>"
-                                                        data-rate="<?= (float)$p['rate'] ?>"
-                                                        data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
-                                                        data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
-                                                        data-stock="<?= (float)$p['stock'] ?>"
-                                                        data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
-                                                        data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
-                                                        data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
-                                                    <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <div class="meta-row d-flex align-items-center gap-2 mt-1">
-                                            <span class="stock-chip stock-chip-display"><i class="fas fa-boxes"></i> Stock: -</span>
-                                            <span class="location-chip" style="font-size: 11px; color:#475569;"><i class="fas fa-map-marker-alt"></i> Yard: -</span>
-                                        </div>
-                                        <input type="hidden" class="stock_display">
-                                    </td>
-                                    <td>
-                                        <input type="text" name="mode[]" class="form-control calc_mode" readonly placeholder="Auto" style="font-size: 12px; background: #f8fafc;">
-                                    </td>
-                                    <td>
-                                        <input type="text" name="base_price[]" class="form-control base_price" readonly style="font-size: 13px; font-weight: 600; background: #f8fafc;">
-                                    </td>
-                                    <td>
-                                        <input type="number" step="0.01" name="adjustment[]" class="form-control adjustment" value="0" placeholder="0" style="font-size: 13px;" title="+ Markup or - Discount">
-                                    </td>
-                                    <td>
-                                        <input type="text" name="final_price[]" class="form-control final_price" style="font-size: 13px; font-weight: 700; color: #16845b;">
-                                    </td>
-                                    <td>
-                                        <input type="number" name="quantity[]" class="form-control qty" min="1" step="1" required style="font-size: 13px; font-weight: 700;">
-                                        <span class="stock-warning text-danger" style="display:none; font-size: 10px; font-weight: 700;">Exceeds stock!</span>
-                                    </td>
-                                    <td>
-                                        <input type="text" name="subtotal[]" class="form-control subtotal" readonly style="font-size: 13px; font-weight: 700; color: #1E5AA8; background: #f8fafc;">
-                                    </td>
-                                    <td class="text-center">
-                                        <button type="button" class="btn btn-sm btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 4px 8px;">
-                                            <i class="fas fa-trash-alt"></i>
-                                        </button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                    <div id="product_rows">
+                        <div class="product_row item-card mb-3 p-3 bg-white" style="border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
+                            <!-- Row 1: Material / Product & Delete Action -->
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <div class="flex-grow-1">
+                                    <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
+                                        <option value="">-- Select Material --</option>
+                                        <?php foreach ($all_products as $p): ?>
+                                            <option value="<?= $p['product_id'] ?>"
+                                                    data-rate="<?= (float)$p['rate'] ?>"
+                                                    data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
+                                                    data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
+                                                    data-stock="<?= (float)$p['stock'] ?>"
+                                                    data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
+                                                    data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
+                                                    data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
+                                                <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
+                                    <i class="fas fa-trash-alt"></i>
+                                </button>
+                            </div>
+
+                            <!-- Row 1 Meta: Chips, Badges & Allocator Button -->
+                            <div class="meta-row d-flex flex-wrap align-items-center gap-2 mb-3">
+                                <span class="stock-chip stock-chip-display"><i class="fas fa-boxes"></i> Stock: -</span>
+                                <span class="location-chip" style="font-size: 11px; color:#475569;"><i class="fas fa-map-marker-alt"></i> Yard: -</span>
+                                <input type="hidden" class="stock_display">
+                            </div>
+
+                            <!-- Row 2: 4 Clean Columns (Zero side scrolling!) -->
+                            <div class="row g-2 align-items-center">
+                                <div class="col-md-3 col-6">
+                                    <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Unit Mode</label>
+                                    <input type="text" name="mode[]" class="form-control calc_mode" readonly placeholder="Auto" style="font-size: 12px; background: #f8fafc; height: 38px;">
+                                </div>
+                                <div class="col-md-3 col-6">
+                                    <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Rate (₹)</label>
+                                    <input type="number" step="any" name="final_price[]" class="form-control final_price" required style="font-size: 13px; font-weight: 700; color: #1E5AA8; height: 38px;">
+                                    <input type="hidden" name="base_price[]" class="base_price">
+                                    <input type="hidden" name="adjustment[]" class="adjustment" value="0">
+                                </div>
+                                <div class="col-md-3 col-6">
+                                    <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Quantity</label>
+                                    <input type="number" name="quantity[]" class="form-control qty" min="1" step="any" required style="font-size: 14px; font-weight: 700; height: 38px;">
+                                    <span class="stock-warning text-danger" style="display:none; font-size: 10px; font-weight: 700;">Exceeds stock!</span>
+                                </div>
+                                <div class="col-md-3 col-6">
+                                    <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Subtotal (₹)</label>
+                                    <input type="text" name="subtotal[]" class="form-control subtotal" readonly style="font-size: 14px; font-weight: 800; color: #1E5AA8; background: #f8fafc; height: 38px;">
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="mt-3">
@@ -597,6 +588,7 @@ if ($products_res) {
 </div>
 
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
+<?php include __DIR__ . '/../partials/bundle_meter_modal.php'; ?>
 
 <script>
 function initProductSelect2(context) {
@@ -828,6 +820,10 @@ $('#transport_charges, #discount').on('input', recalcAll);
 $('#add_product').click(function () {
     let row = $('.product_row:first').clone();
     row.find('input').val('');
+    row.find('.adjustment').val('0');
+    row.find('.bundle-alloc-btn').remove();
+    row.find('.bundle-alloc-badge').remove();
+    row.find('.bundle_allocation_input').remove();
     row.find('.select2-container').remove();
     row.find('select.product_select').removeClass('select2-hidden-accessible').val('').show();
     row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');

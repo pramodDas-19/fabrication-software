@@ -98,6 +98,7 @@ try {
             'final_price' => $final_price,
             'rate'        => $final_price,
             'amount'      => $amount,
+            'allocation'  => !empty($_POST['bundle_allocation'][$i]) ? $_POST['bundle_allocation'][$i] : null,
         ];
     }
 
@@ -170,20 +171,59 @@ try {
             throw new Exception("Failed to insert line item: " . $conn->error());
         }
 
-        // Deduct inventory (can go negative / backorder per Option B)
-        $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $pid");
+        // Process Smart Bundle Allocation or Standard Stock Deduction
+        $allocData = !empty($it['allocation']) ? json_decode($it['allocation'], true) : null;
+        if ($allocData && !empty($allocData['applied'])) {
+            // 1. Consume selected open cut pieces
+            if (!empty($allocData['used_pieces'])) {
+                foreach ($allocData['used_pieces'] as $up) {
+                    $cpId = (int)$up['id'];
+                    $mUsed = (float)$up['meters_used'];
+                    $origRem = (float)$up['remaining_length'];
+                    $newRem = $origRem - $mUsed;
+                    if ($newRem <= 0.001) {
+                        $conn->query("DELETE FROM cut_pieces WHERE id = $cpId");
+                    } else {
+                        $conn->query("UPDATE cut_pieces SET remaining_length = $newRem WHERE id = $cpId");
+                    }
+                    $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
+                                  VALUES ($pid, 'CUT_PIECE_OUT', 1, 'Used $mUsed m from Open Bundle #$cpId for $invoice_number')");
+                }
+            }
 
-        $remarks = "Direct Invoice $invoice_number Generated";
-        $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($pid, 'OUT', $qty, '$remarks')");
+            // 2. Deduct fresh bundles opened
+            $freshBundles = (int)($allocData['fresh_bundles_opened'] ?? 0);
+            $bundlePid = (int)($allocData['bundle_product_id'] ?? $pid);
+            if ($freshBundles > 0) {
+                $conn->query("UPDATE products SET quantity = quantity - $freshBundles WHERE product_id = $bundlePid");
+                $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
+                              VALUES ($bundlePid, 'OUT', $freshBundles, 'Opened $freshBundles fresh bundle(s) for meter cut in $invoice_number')");
+            }
 
-        // Cut-Piece tracking
-        $modeLower = strtolower($mode);
-        if ($modeLower === 'per running meter' || strpos($modeLower, 'meter') !== false) {
-            $stdLength = 6.0;
-            if ($qty < $stdLength && $qty > 0) {
-                $remLength = $stdLength - $qty;
-                $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes)
-                              VALUES ($pid, $stdLength, $remLength, 1, 'Logged from Direct Invoice $invoice_number')");
+            // 3. Add newly opened bundle remainder to open pieces
+            $remInYard = (float)($allocData['new_remainder_meters'] ?? 0);
+            if ($remInYard > 0.001) {
+                $stdL = (float)($allocData['std_length'] ?? 15.0);
+                $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, location_code, notes) 
+                              VALUES ($pid, $stdL, $remInYard, 1, 'Yard', 'Remaining from fresh bundle opened for $invoice_number')");
+                $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
+                              VALUES ($pid, 'CUT_PIECE_IN', 1, 'New open bundle ($remInYard m) left from $invoice_number')");
+            }
+        } else {
+            // Standard Deduction
+            $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $pid");
+            $remarks = "Direct Invoice $invoice_number Generated";
+            $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($pid, 'OUT', $qty, '$remarks')");
+
+            // Cut-Piece tracking
+            $modeLower = strtolower($mode);
+            if ($modeLower === 'per running meter' || strpos($modeLower, 'meter') !== false) {
+                $stdLength = 6.0;
+                if ($qty < $stdLength && $qty > 0) {
+                    $remLength = $stdLength - $qty;
+                    $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes)
+                                  VALUES ($pid, $stdLength, $remLength, 1, 'Logged from Direct Invoice $invoice_number')");
+                }
             }
         }
     }

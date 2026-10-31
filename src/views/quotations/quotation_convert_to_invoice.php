@@ -132,6 +132,9 @@ try {
         $modeLower = strtolower($mode);
         if ($modeLower === 'per running meter' || strpos($modeLower, 'meter') !== false) {
             $stdLength = 6.0;
+            if (preg_match('/(\d+(\.\d+)?)\s*(m|mtr|meter)/i', $size, $matches)) {
+                $stdLength = (float)$matches[1];
+            }
             if ($qty < $stdLength && $qty > 0) {
                 $remLength = $stdLength - $qty;
                 $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes)

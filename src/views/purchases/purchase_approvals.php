@@ -61,9 +61,11 @@ if ($isUnlocked) {
     function getInvoiceItems($conn, $invId) {
         $invId = (int)$invId;
         $items = [];
-        $res = $conn->query("SELECT it.*, p.name AS product_name, p.category, p.subcategory 
+        $res = $conn->query("SELECT it.*, p.product_name, c.category_name AS category, s.subcategory_name AS subcategory 
                              FROM purchase_items it 
                              LEFT JOIN products p ON p.product_id = it.product_id 
+                             LEFT JOIN categories c ON c.category_id = p.category_id
+                             LEFT JOIN subcategories s ON s.subcategory_id = p.subcategory_id
                              WHERE it.purchase_invoice_id = $invId OR it.invoice_id = $invId");
         if ($res) {
             while ($r = $res->fetch_assoc()) {

@@ -83,7 +83,7 @@ if ($action === 'approve') {
     }
 
     // Fetch items
-    $itemsRes = $conn->query("SELECT pi.*, p.name AS product_name, p.rate AS old_rate, p.quantity AS old_stock 
+    $itemsRes = $conn->query("SELECT pi.*, p.product_name, p.rate AS old_rate, p.quantity AS old_stock 
         FROM purchase_items pi 
         LEFT JOIN products p ON p.product_id = pi.product_id 
         WHERE pi.purchase_invoice_id = $invoiceId OR pi.invoice_id = $invoiceId");

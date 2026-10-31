@@ -507,6 +507,9 @@ if ($res) {
           <a href="invoice_view.php?id=<?= $invId ?>" class="btn-view-full">
             <i class="fas fa-eye me-1"></i> View Invoice
           </a>
+          <a href="invoice_edit.php?id=<?= $invId ?>" class="icon-action-btn" title="Edit Invoice">
+            <i class="fas fa-pen text-warning" style="font-size: 13px;"></i>
+          </a>
           <a href="invoice_print.php?id=<?= $invId ?>" target="_blank" class="icon-action-btn" title="Print Invoice / Tax Invoice">
             <i class="fas fa-print text-primary" style="font-size: 13px;"></i>
           </a>
@@ -578,6 +581,9 @@ if ($res) {
                 <div class="d-inline-flex gap-1">
                   <a href="invoice_view.php?id=<?= $invId ?>" class="icon-action-btn" title="View">
                     <i class="fas fa-eye text-primary"></i>
+                  </a>
+                  <a href="invoice_edit.php?id=<?= $invId ?>" class="icon-action-btn" title="Edit">
+                    <i class="fas fa-pen text-warning"></i>
                   </a>
                   <a href="invoice_print.php?id=<?= $invId ?>" target="_blank" class="icon-action-btn" title="Print PDF">
                     <i class="fas fa-print text-primary"></i>

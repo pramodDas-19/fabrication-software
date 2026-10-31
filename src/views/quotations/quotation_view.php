@@ -112,6 +112,7 @@ WHERE qi.quotation_id='$quotation_id'
 <p class="quotation-number"><?php echo htmlspecialchars(!empty($q['quotation_number']) ? $q['quotation_number'] : ('QTN-' . str_pad($quotation_id,4,'0',STR_PAD_LEFT))); ?></p>
 </div>
 <div class="quotation-actions">
+<a href="quotation_edit.php?id=<?= $quotation_id ?>" class="btn btn-warning text-dark" style="font-weight: 700;"><i class="fas fa-edit me-1"></i> Edit</a>
 <a href="quotation_print.php?id=<?php echo $quotation_id; ?>"
 class="btn btn-light" target="_blank">
 Print

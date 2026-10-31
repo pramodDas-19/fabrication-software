@@ -46,7 +46,7 @@ function lg_active($targetPage, $current) {
 
 /* Which accordion should be expanded on load — computed for every role,
    not just admin, so the active page is never hidden inside a closed menu. */
-$purchaseOpen = in_array($current, ['inventory.php', 'purchase_entry.php']);
+$purchaseOpen = in_array($current, ['inventory.php', 'purchase_entry.php', 'purchase_approvals.php']);
 $stockOpen    = in_array($current, ['stock_list.php', 'categorylist.php', 'warehouse_locations.php', 'cut_pieces.php']);
 $productOpen  = in_array($current, ['addcategorydetails.php', 'productlist.php', 'categories.php', 'add_product.php', 'product_card.php']);
 $peopleOpen   = in_array($current, ['adduser.php', 'userlists.php']);
@@ -391,17 +391,6 @@ $invoiceOpen  = in_array($current, ['create_invoice.php', 'invoice_list.php', 'i
 
     <?php if ($role === 'admin') { ?>
 
-    <!-- Purchase Approvals -->
-    <div class="sidebar-section">
-      <a href="<?= $view_path ?>purchases/purchase_approvals.php" class="sidebar-link <?php echo lg_active('purchase_approvals.php', $current); ?>">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <path d="M9 11l3 3L22 4"/>
-          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-        </svg>
-        <span>Purchase Approvals</span>
-      </a>
-    </div>
-
     <!-- Purchases -->
     <div class="sidebar-section">
       <div class="sidebar-menu <?php echo $purchaseOpen ? 'open' : ''; ?>">
@@ -422,9 +411,9 @@ $invoiceOpen  = in_array($current, ['create_invoice.php', 'invoice_list.php', 'i
              class="sidebar-link <?php echo lg_active('purchase_entry.php', $current); ?>">
             Purchase Entry
           </a>
-          <a href="<?= $view_path ?>inventory/inventory.php"
-             class="sidebar-link <?php echo lg_active('inventory.php', $current); ?>">
-            Purchase History
+          <a href="<?= $view_path ?>purchases/purchase_approvals.php"
+             class="sidebar-link <?php echo lg_active('purchase_approvals.php', $current); ?>">
+            Purchase Approvals
           </a>
         </div>
       </div>
