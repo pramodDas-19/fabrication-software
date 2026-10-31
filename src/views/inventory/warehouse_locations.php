@@ -281,6 +281,30 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 </div>
 
 <?php
+// 1. Pre-fetch all products grouped by location_code
+$prodsByLoc = [];
+$prodLocRes = $conn->query("
+    SELECT p.product_id, p.product_name, p.calculation_mode, 
+           COALESCE(p.standard_size, '') as size,
+           COALESCE(pl.quantity, p.quantity, 0) as qty,
+           COALESCE(pl.location_code, p.location_code) as loc_code
+    FROM products p
+    LEFT JOIN product_locations pl ON p.product_id = pl.product_id
+    WHERE (p.location_code IS NOT NULL AND p.location_code != '' AND p.location_code != 'UNASSIGNED')
+       OR (pl.location_code IS NOT NULL AND pl.location_code != '' AND pl.location_code != 'UNASSIGNED')
+    GROUP BY p.product_id, loc_code
+");
+
+if ($prodLocRes) {
+    while ($pr = $prodLocRes->fetch_assoc()) {
+        $lc = strtoupper(trim($pr['loc_code']));
+        if ($lc !== '') {
+            $prodsByLoc[$lc][] = $pr;
+        }
+    }
+}
+
+// 2. Fetch all warehouse locations
 $allLocsQuery = $conn->query("SELECT * FROM warehouse_locations ORDER BY row_name ASC, location_code ASC");
 $locationsByRow = [];
 $totalCount = 0;
@@ -291,10 +315,37 @@ $emptyCount = 0;
 if ($allLocsQuery) {
     while ($loc = $allLocsQuery->fetch_assoc()) {
         $totalCount++;
-        $st = strtolower($loc['status'] ?? 'empty');
-        if ($st === 'occupied') $occupiedCount++;
-        elseif ($st === 'partial') $partialCount++;
-        else $emptyCount++;
+        $lCode = strtoupper(trim($loc['location_code']));
+        $cap = (int)($loc['capacity'] ?? 500);
+
+        // Calculate actual units used from real inventory
+        $storedProds = $prodsByLoc[$lCode] ?? [];
+        $actualUsed = 0;
+        foreach ($storedProds as $sp) {
+            $actualUsed += (float)$sp['qty'];
+        }
+
+        // If no products mapped, fallback to DB used_units
+        if (empty($storedProds) && (float)($loc['used_units'] ?? 0) > 0) {
+            $actualUsed = (float)$loc['used_units'];
+        }
+
+        // Proper status calculation:
+        // empty if 0 used, partial if between 1 and cap-1, occupied if >= cap
+        if ($actualUsed <= 0) {
+            $st = 'empty';
+            $emptyCount++;
+        } elseif ($actualUsed < $cap) {
+            $st = 'partial';
+            $partialCount++;
+        } else {
+            $st = 'occupied';
+            $occupiedCount++;
+        }
+
+        $loc['computed_used'] = $actualUsed;
+        $loc['computed_status'] = $st;
+        $loc['stored_products'] = $storedProds;
 
         $rowName = $loc['row_name'] ?: 'General Yard';
         $locationsByRow[$rowName][] = $loc;
@@ -363,16 +414,17 @@ if ($allLocsQuery) {
         <table class="table table-hover align-middle mb-0" id="locationsListTable" style="font-size: 13px;">
             <thead style="background: #ebf5fb; border-bottom: 2px solid #5dade2; color: #1a5276; font-size: 11px; font-weight: 700; text-transform: uppercase;">
                 <tr>
-                    <th style="width: 50px; padding: 14px 16px;">#</th>
-                    <th style="min-width: 130px;">Location Code</th>
-                    <th style="min-width: 170px;">Row / Zone Area</th>
-                    <th>Description & Notes</th>
-                    <th style="width: 110px; text-align: right;">Capacity</th>
-                    <th style="width: 110px; text-align: right;">Used</th>
-                    <th style="width: 110px; text-align: right;">Available</th>
+                    <th style="width: 45px; padding: 14px 16px;">#</th>
+                    <th style="min-width: 120px;">Location Code</th>
+                    <th style="min-width: 160px;">Row / Zone Area</th>
+                    <th style="min-width: 250px;">Stored Products (Multiple)</th>
+                    <th style="min-width: 170px;">Description & Notes</th>
+                    <th style="width: 90px; text-align: right;">Capacity</th>
+                    <th style="width: 85px; text-align: right;">Used</th>
+                    <th style="width: 90px; text-align: right;">Available</th>
                     <th style="width: 130px;">Occupancy</th>
-                    <th style="width: 110px; text-align: center;">Status</th>
-                    <th style="width: 120px; text-align: end; padding-right: 16px;">Actions</th>
+                    <th style="width: 100px; text-align: center;">Status</th>
+                    <th style="width: 110px; text-align: end; padding-right: 16px;">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -382,12 +434,16 @@ if ($allLocsQuery) {
                     foreach ($locationsByRow as $rowName => $locList):
                         foreach ($locList as $locItem):
                             $lCode = htmlspecialchars($locItem['location_code']);
-                            $lStatus = strtolower($locItem['status'] ?? 'empty');
-                            $cap = (int)($locItem['capacity'] ?? 0);
-                            $used = (int)($locItem['used_units'] ?? 0);
+                            $lStatus = $locItem['computed_status'];
+                            $cap = (int)($locItem['capacity'] ?? 500);
+                            $used = (float)$locItem['computed_used'];
                             $avail = max(0, $cap - $used);
                             $pct = ($cap > 0) ? min(100, round(($used / $cap) * 100)) : 0;
                             $lDesc = htmlspecialchars($locItem['description'] ?: 'Standard storage coordinate');
+                            $storedProds = $locItem['stored_products'] ?? [];
+                            $prodNames = array_column($storedProds, 'product_name');
+                            $prodSearchStr = strtolower(htmlspecialchars(implode(' ', $prodNames)));
+
                             $statusBadgeClass = ($lStatus === 'occupied') ? 'bg-success' : (($lStatus === 'partial') ? 'bg-warning text-dark' : 'bg-secondary');
                             $barColor = ($lStatus === 'occupied') ? '#10b981' : (($lStatus === 'partial') ? '#f59e0b' : '#94a3b8');
                 ?>
@@ -395,6 +451,7 @@ if ($allLocsQuery) {
                         data-code="<?= strtolower($lCode) ?>" 
                         data-row="<?= strtolower(htmlspecialchars($rowName)) ?>" 
                         data-desc="<?= strtolower($lDesc) ?>" 
+                        data-products="<?= $prodSearchStr ?>"
                         data-status="<?= $lStatus ?>">
                         <td style="padding: 14px 16px; color: #64748b;"><?= $locIndex++ ?></td>
                         <td>
@@ -405,18 +462,46 @@ if ($allLocsQuery) {
                         <td>
                             <strong><?= htmlspecialchars($rowName) ?></strong>
                         </td>
+                        <td>
+                            <?php if (!empty($storedProds)): ?>
+                                <div class="d-flex align-items-center gap-1 mb-1">
+                                    <span class="badge" style="background: #e0f2fe; color: #0284c7; font-weight: 700; font-size: 11px;">
+                                        <i class="fas fa-boxes me-1"></i> <?= count($storedProds) ?> <?= count($storedProds) === 1 ? 'Product' : 'Products' ?>
+                                    </span>
+                                </div>
+                                <div style="font-size: 12px; line-height: 1.45;">
+                                    <?php foreach (array_slice($storedProds, 0, 2) as $sp): 
+                                        $uMode = str_replace(['per_', '_'], ['', ' '], $sp['calculation_mode'] ?? 'pcs');
+                                    ?>
+                                        <div class="text-truncate" style="max-width: 250px;" title="<?= htmlspecialchars($sp['product_name']) ?> (<?= $sp['qty'] ?> <?= $uMode ?>)">
+                                            <span class="text-dark font-weight-600">&bull; <?= htmlspecialchars($sp['product_name']) ?></span>
+                                            <span class="text-muted" style="font-size: 11px;">(<?= $sp['qty'] ?> <?= $uMode ?>)</span>
+                                        </div>
+                                    <?php endforeach; ?>
+                                    <?php if (count($storedProds) > 2): ?>
+                                        <a href="javascript:void(0);" onclick="viewLocationDetails('<?= $lCode ?>')" style="font-size: 11px; font-weight: 700; color: #1E5AA8; text-decoration: none;">
+                                            +<?= count($storedProds) - 2 ?> more products (View All)
+                                        </a>
+                                    <?php endif; ?>
+                                </div>
+                            <?php else: ?>
+                                <span class="text-muted" style="font-size: 11px; font-style: italic;">
+                                    <i class="fas fa-inbox me-1 opacity-50"></i> Empty Location
+                                </span>
+                            <?php endif; ?>
+                        </td>
                         <td style="color: #475569;">
                             <?= $lDesc ?>
                         </td>
                         <td style="text-align: right; font-weight: 600; color: #1e293b;"><?= $cap ?></td>
-                        <td style="text-align: right; font-weight: 600; color: #0284c7;"><?= $used ?></td>
-                        <td style="text-align: right; font-weight: 600; color: #16a34a;"><?= $avail ?></td>
+                        <td style="text-align: right; font-weight: 600; color: #0284c7;"><?= number_format($used, 0) ?></td>
+                        <td style="text-align: right; font-weight: 600; color: #16a34a;"><?= number_format($avail, 0) ?></td>
                         <td>
                             <div class="d-flex align-items-center gap-2">
                                 <div class="progress flex-grow-1" style="height: 6px; background: #e2e8f0; border-radius: 4px;">
                                     <div class="progress-bar" style="width: <?= $pct ?>%; background: <?= $barColor ?>;"></div>
                                 </div>
-                                <span style="font-size: 11px; font-weight: 600; color: #64748b; min-width: 30px; text-align: right;"><?= $pct ?>%</span>
+                                <span style="font-size: 11px; font-weight: 600; color: #64748b; min-width: 32px; text-align: right;"><?= $pct ?>%</span>
                             </div>
                         </td>
                         <td style="text-align: center;">
@@ -444,7 +529,7 @@ if ($allLocsQuery) {
                 else: 
                 ?>
                     <tr>
-                        <td colspan="10" class="text-center py-5 text-muted">
+                        <td colspan="11" class="text-center py-5 text-muted">
                             <i class="fas fa-warehouse fa-3x mb-3 text-secondary" style="opacity: 0.3;"></i>
                             <h5>No warehouse locations configured yet.</h5>
                             <p>Click 'Add Location' above to create your first coordinate.</p>
@@ -473,7 +558,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const desc = row.dataset.desc || '';
             const status = row.dataset.status || '';
 
-            const matchesQuery = !query || code.includes(query) || rowName.includes(query) || desc.includes(query);
+            const products = row.dataset.products || '';
+            const matchesQuery = !query || code.includes(query) || rowName.includes(query) || desc.includes(query) || products.includes(query);
             const matchesStatus = (selectedStatus === 'all') || (status === selectedStatus);
 
             if (matchesQuery && matchesStatus) {
@@ -610,43 +696,107 @@ function viewLocationDetails(locationCode) {
     $.getJSON('/api/get_locations.php?code=' + encodeURIComponent(locationCode), function(res) {
         if (res.status === 'success' && res.data) {
             const data = res.data;
-            const itemsList = data.items || [];
-            const itemsHtml = itemsList.length > 0 
-                ? itemsList.map(item => `<li style="padding: 4px 0; border-bottom: 1px solid #eee;">${item}</li>`).join('')
-                : '<li style="color: #999; font-style: italic;">No items stored</li>';
-
+            const prods = data.products || [];
             const pct = data.capacity > 0 ? Math.round((data.used_units / data.capacity) * 100) : 0;
+            const statusColor = data.status === 'occupied' ? '#10b981' : (data.status === 'partial' ? '#f59e0b' : '#94a3b8');
+            const statusBadgeClass = data.status === 'occupied' ? 'bg-success' : (data.status === 'partial' ? 'bg-warning text-dark' : 'bg-secondary');
+
+            let productsHtml = '';
+            if (prods.length > 0) {
+                productsHtml = `
+                    <div class="table-responsive mt-3" style="max-height: 280px; overflow-y: auto;">
+                        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 13px;">
+                            <thead class="table-light" style="font-size: 11px; text-transform: uppercase;">
+                                <tr>
+                                    <th style="width: 40px;">#</th>
+                                    <th>Material / Product</th>
+                                    <th>Unit Mode</th>
+                                    <th style="text-align: right;">Quantity Stored</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                `;
+                prods.forEach((p, idx) => {
+                    const modeText = (p.calculation_mode || 'pcs').replace('per_', '').replace('_', ' ');
+                    productsHtml += `
+                        <tr>
+                            <td class="text-muted">${idx + 1}</td>
+                            <td><strong>${p.product_name}</strong></td>
+                            <td><span class="badge bg-light text-dark border text-uppercase" style="font-size: 10px;">${modeText}</span></td>
+                            <td style="text-align: right; font-weight: 700; color: #0284c7;">${Number(p.qty).toLocaleString()}</td>
+                        </tr>
+                    `;
+                });
+                productsHtml += `</tbody></table></div>`;
+            } else {
+                productsHtml = `
+                    <div class="alert alert-light text-center py-4 my-2 border text-muted">
+                        <i class="fas fa-boxes fa-2x mb-2 d-block opacity-50"></i>
+                        No materials are currently placed in this location coordinate.
+                    </div>
+                `;
+            }
+
             const content = `
-                <div style="margin-bottom: 16px;">
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <strong>Location Code:</strong>
-                        <span>${data.location_code}</span>
+                <div class="p-2">
+                    <div class="d-flex align-items-center justify-content-between pb-3 mb-3 border-bottom">
+                        <div>
+                            <h5 class="mb-1" style="font-weight: 800; color: #1E5AA8;">
+                                <i class="fas fa-map-marker-alt text-danger me-1"></i> Location: ${data.location_code}
+                            </h5>
+                            <span class="text-muted" style="font-size: 13px;">${data.row_name}</span>
+                        </div>
+                        <span class="badge ${statusBadgeClass} text-uppercase" style="font-size: 12px; padding: 6px 12px; font-weight: 700;">
+                            ${data.status}
+                        </span>
                     </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <strong>Row:</strong>
-                        <span>${data.row_name}</span>
+
+                    <div class="row g-2 mb-3 text-center">
+                        <div class="col-4">
+                            <div class="p-2 bg-light rounded border">
+                                <small class="text-muted d-block" style="font-size: 11px; text-transform: uppercase; font-weight: 600;">Capacity</small>
+                                <strong style="font-size: 16px; color: #1e293b;">${Number(data.capacity).toLocaleString()}</strong>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 bg-light rounded border">
+                                <small class="text-muted d-block" style="font-size: 11px; text-transform: uppercase; font-weight: 600;">Used Units</small>
+                                <strong style="font-size: 16px; color: #0284c7;">${Number(data.used_units).toLocaleString()} (${pct}%)</strong>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 bg-light rounded border">
+                                <small class="text-muted d-block" style="font-size: 11px; text-transform: uppercase; font-weight: 600;">Available</small>
+                                <strong style="font-size: 16px; color: #16a34a;">${Math.max(0, data.capacity - data.used_units).toLocaleString()}</strong>
+                            </div>
+                        </div>
                     </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <strong>Status:</strong>
-                        <span style="color: ${data.status === 'occupied' ? '#27ae60' : data.status === 'partial' ? '#f39c12' : '#95a5a6'}; font-weight: 600; text-transform: uppercase;">${data.status}</span>
+
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between mb-1" style="font-size: 12px;">
+                            <span class="text-muted font-weight-600">Occupancy Level</span>
+                            <span class="font-weight-700" style="color: ${statusColor};">${pct}%</span>
+                        </div>
+                        <div class="progress" style="height: 8px; border-radius: 4px; background: #e2e8f0;">
+                            <div class="progress-bar" style="width: ${pct}%; background: ${statusColor};"></div>
+                        </div>
                     </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <strong>Capacity:</strong>
-                        <span>${data.capacity} units</span>
+
+                    <div class="mb-2">
+                        <small class="text-muted d-block" style="font-size: 11px; text-transform: uppercase; font-weight: 600;">Description & Notes</small>
+                        <span style="font-size: 13px; color: #475569;">${data.description || 'Standard storage coordinate'}</span>
                     </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <strong>Used:</strong>
-                        <span>${data.used_units} units (${pct}%)</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 16px;">
-                        <strong>Description:</strong>
-                        <span>${data.description || 'N/A'}</span>
-                    </div>
-                    <div style="margin-top: 16px;">
-                        <strong>Stored Items:</strong>
-                        <ul style="margin: 8px 0; padding-left: 20px;">
-                            ${itemsHtml}
-                        </ul>
+
+                    <hr class="my-3">
+
+                    <div>
+                        <div class="d-flex align-items-center justify-content-between">
+                            <h6 class="mb-0" style="font-weight: 700; color: #1e293b;">
+                                <i class="fas fa-layer-group text-primary me-1"></i> Stored Materials (${prods.length})
+                            </h6>
+                            <span class="text-muted" style="font-size: 12px;">All products stored in this bay</span>
+                        </div>
+                        ${productsHtml}
                     </div>
                 </div>
             `;

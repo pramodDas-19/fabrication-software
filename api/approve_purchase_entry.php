@@ -157,8 +157,13 @@ if ($action === 'approve') {
                 }
 
                 // 4. Warehouse location status
+                $locRes = $conn->query("SELECT capacity, used_units FROM warehouse_locations WHERE location_code = '$locEscape'");
+                $locInfo = ($locRes) ? $locRes->fetch_assoc() : null;
+                $cap = (int)($locInfo['capacity'] ?? 500);
+                $newUsed = ((float)($locInfo['used_units'] ?? 0)) + $quantity;
+                $newStatus = ($newUsed <= 0) ? 'empty' : (($newUsed < $cap) ? 'partial' : 'occupied');
                 $conn->query("UPDATE warehouse_locations 
-                              SET status = 'occupied', used_units = used_units + $quantity 
+                              SET status = '$newStatus', used_units = $newUsed 
                               WHERE location_code = '$locEscape'");
             }
         }
