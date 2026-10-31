@@ -381,6 +381,7 @@ if ($res) {
             <select id="paymentFilter" class="form-select" style="border-color: #cbd5e1; font-size: 13px;">
               <option value="all">💳 All Payments</option>
               <option value="unpaid">⏳ Unpaid</option>
+              <option value="delivered_unpaid">🚚 Delivered but unpaid</option>
               <option value="paid">✓ Paid</option>
               <option value="partial">◑ Partially Paid</option>
             </select>
@@ -426,6 +427,7 @@ if ($res) {
         $contactPerson = htmlspecialchars($inv['contact_person'] ?? '');
         $paymentStatus = strtolower($inv['payment_status'] ?? 'unpaid');
         $deliveryStatus = strtolower($inv['delivery_status'] ?? 'pending');
+        $deliveredUnpaid = $paymentStatus === 'unpaid' && $deliveryStatus === 'delivered';
         $grandTotal = (float)$inv['grand_total'];
         $itemCount = (int)($inv['item_count'] ?? 0);
         $invoiceDate = date('d M Y', strtotime($inv['invoice_date'] ?? $inv['created_at']));
@@ -433,7 +435,7 @@ if ($res) {
         $createdByName = htmlspecialchars($inv['created_by_name'] ?? '');
         $isConverted = !empty($inv['quotation_id']);
 
-        $searchData = strtolower($invCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $paymentStatus . ' ' . $deliveryStatus . ' ' . $createdByName . ($isConverted ? ' converted' : ' direct'));
+        $searchData = strtolower($invCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $paymentStatus . ' ' . $deliveryStatus . ($deliveredUnpaid ? ' delivered but unpaid' : '') . ' ' . $createdByName . ($isConverted ? ' converted' : ' direct'));
       ?>
       <div class="inv-card <?= $paymentStatus ?>" data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
         <div>
@@ -456,7 +458,7 @@ if ($res) {
               </span>
               <span class="delivery-pill delivery-<?= $deliveryStatus ?>" title="Delivery Status">
                 <i class="fas <?= $deliveryStatus === 'delivered' ? 'fa-truck-check' : ($deliveryStatus === 'dispatched' ? 'fa-truck' : 'fa-box') ?> me-1"></i>
-                <?= ucfirst($deliveryStatus) ?>
+                <?= $deliveredUnpaid ? 'Delivered but unpaid' : ucfirst($deliveryStatus) ?>
               </span>
             </div>
           </div>
@@ -547,8 +549,9 @@ if ($res) {
               $invCode = htmlspecialchars($inv['invoice_number']);
               $paymentStatus = strtolower($inv['payment_status'] ?? 'unpaid');
               $deliveryStatus = strtolower($inv['delivery_status'] ?? 'pending');
+              $deliveredUnpaid = $paymentStatus === 'unpaid' && $deliveryStatus === 'delivered';
               $isConverted = !empty($inv['quotation_id']);
-              $searchData = strtolower($invCode . ' ' . ($inv['client_name'] ?? '') . ' ' . ($inv['company'] ?? '') . ' ' . ($inv['phone'] ?? '') . ' ' . $paymentStatus . ' ' . $deliveryStatus . ($isConverted ? ' converted' : ' direct'));
+              $searchData = strtolower($invCode . ' ' . ($inv['client_name'] ?? '') . ' ' . ($inv['company'] ?? '') . ' ' . ($inv['phone'] ?? '') . ' ' . $paymentStatus . ' ' . $deliveryStatus . ($deliveredUnpaid ? ' delivered but unpaid' : '') . ($isConverted ? ' converted' : ' direct'));
             ?>
             <tr data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
               <td style="padding-left: 20px;">
@@ -573,7 +576,7 @@ if ($res) {
               <td>
                 <span class="delivery-pill delivery-<?= $deliveryStatus ?>">
                   <i class="fas <?= $deliveryStatus === 'delivered' ? 'fa-truck-check' : ($deliveryStatus === 'dispatched' ? 'fa-truck' : 'fa-box') ?>"></i>
-                  <?= ucfirst($deliveryStatus) ?>
+                  <?= $deliveredUnpaid ? 'Delivered but unpaid' : ucfirst($deliveryStatus) ?>
                 </span>
               </td>
               <td><strong class="text-success" style="font-size: 15px;">₹ <?= number_format((float)$inv['grand_total'], 2) ?></strong></td>
@@ -641,7 +644,9 @@ $(document).ready(function() {
             const isConverted = $(this).data('converted') == '1';
 
             let matchesSearch = (query === '' || searchData.indexOf(query) !== -1);
-            let matchesPayment = (paymentFilter === 'all' || payment === paymentFilter);
+            let matchesPayment = paymentFilter === 'all'
+                || payment === paymentFilter
+                || (paymentFilter === 'delivered_unpaid' && payment === 'unpaid' && delivery === 'delivered');
             let matchesDelivery = (deliveryFilter === 'all' || delivery === deliveryFilter);
             let matchesType = true;
             if (typeFilter === 'converted') matchesType = isConverted;

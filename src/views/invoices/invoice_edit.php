@@ -39,6 +39,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dueDate = !empty($_POST['due_date']) ? $conn->real_escape_string($_POST['due_date']) : date('Y-m-d', strtotime('+15 days'));
         $paymentStatus = !empty($_POST['payment_status']) ? $conn->real_escape_string($_POST['payment_status']) : 'unpaid';
         $deliveryStatus = !empty($_POST['delivery_status']) ? $conn->real_escape_string($_POST['delivery_status']) : 'pending';
+        if ($deliveryStatus === 'delivered_unpaid') {
+            $paymentStatus = 'unpaid';
+            $deliveryStatus = 'delivered';
+        }
         $paymentMethod = !empty($_POST['payment_method']) ? $conn->real_escape_string($_POST['payment_method']) : 'cash';
         $notes = !empty($_POST['notes']) ? $conn->real_escape_string(trim($_POST['notes'])) : '';
 
@@ -702,7 +706,8 @@ if ($existingItemsRes) {
                             <select name="delivery_status" class="form-select" style="font-size: 13px;">
                                 <option value="pending" <?= ($inv['delivery_status'] ?? '') === 'pending' ? 'selected' : '' ?>>Pending</option>
                                 <option value="processing" <?= ($inv['delivery_status'] ?? '') === 'processing' ? 'selected' : '' ?>>Processing / Packed</option>
-                                <option value="delivered" <?= ($inv['delivery_status'] ?? '') === 'delivered' ? 'selected' : '' ?>>Delivered</option>
+                                <option value="delivered" <?= ($inv['delivery_status'] ?? '') === 'delivered' && strtolower($inv['payment_status'] ?? 'unpaid') !== 'unpaid' ? 'selected' : '' ?>>Delivered</option>
+                                <option value="delivered_unpaid" <?= ($inv['delivery_status'] ?? '') === 'delivered' && strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid' ? 'selected' : '' ?>>Delivered but unpaid</option>
                             </select>
                         </div>
                         <div class="col-md-4 col-12 mb-3">
@@ -1115,6 +1120,21 @@ $('#invoiceForm').on('submit', function (e) {
     }
 });
 </script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const paymentStatus = document.querySelector('[name="payment_status"]');
+    const deliveryStatus = document.querySelector('[name="delivery_status"]');
+    if (!paymentStatus || !deliveryStatus) return;
+
+    deliveryStatus.addEventListener('change', function () {
+        if (deliveryStatus.value === 'delivered_unpaid') paymentStatus.value = 'unpaid';
+    });
+    paymentStatus.addEventListener('change', function () {
+        if (paymentStatus.value !== 'unpaid' && deliveryStatus.value === 'delivered_unpaid') {
+            deliveryStatus.value = 'delivered';
+        }
+    });
+});
+</script>
 </body>
 </html>
-

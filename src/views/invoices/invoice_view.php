@@ -19,6 +19,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['update_pay
     $newStatus = $conn->real_escape_string($_POST['payment_status'] ?? 'unpaid');
     $newMethod = $conn->real_escape_string($_POST['payment_method'] ?? 'cash');
     $newDelivery = $conn->real_escape_string($_POST['delivery_status'] ?? 'pending');
+    if ($newDelivery === 'delivered_unpaid') {
+        $newStatus = 'unpaid';
+        $newDelivery = 'delivered';
+    }
     $conn->query("UPDATE sales_invoices SET payment_status = '$newStatus', payment_method = '$newMethod', delivery_status = '$newDelivery' WHERE id = $invoice_id");
     header("Location: invoice_view.php?id=$invoice_id&updated=1");
     exit;
@@ -56,6 +60,8 @@ if ($items_res) {
 }
 
 $isConverted = !empty($inv['quotation_id']);
+$isDeliveredUnpaid = strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid'
+    && strtolower($inv['delivery_status'] ?? 'pending') === 'delivered';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -193,7 +199,7 @@ $isConverted = !empty($inv['quotation_id']);
             </span>
             <span class="badge" style="font-size: 14px; padding: 8px 16px; border-radius: 20px; background: <?= ($inv['delivery_status'] ?? 'pending') === 'delivered' ? '#0f766e' : (($inv['delivery_status'] ?? '') === 'dispatched' ? '#0284c7' : '#64748b') ?>; color:#fff;">
               <i class="fas <?= ($inv['delivery_status'] ?? 'pending') === 'delivered' ? 'fa-truck-check' : (($inv['delivery_status'] ?? '') === 'dispatched' ? 'fa-truck' : 'fa-box') ?> me-1"></i>
-              Delivery: <?= strtoupper(htmlspecialchars($inv['delivery_status'] ?? 'pending')) ?>
+              Delivery: <?= $isDeliveredUnpaid ? 'DELIVERED BUT UNPAID' : strtoupper(htmlspecialchars($inv['delivery_status'] ?? 'pending')) ?>
             </span>
           </div>
         </div>
@@ -240,7 +246,8 @@ $isConverted = !empty($inv['quotation_id']);
                   <select name="delivery_status" class="form-select form-select-sm" style="font-weight: 600;">
                     <option value="pending" <?= ($inv['delivery_status'] ?? 'pending') === 'pending' ? 'selected' : '' ?>>Pending</option>
                     <option value="dispatched" <?= ($inv['delivery_status'] ?? '') === 'dispatched' ? 'selected' : '' ?>>Dispatched</option>
-                    <option value="delivered" <?= ($inv['delivery_status'] ?? '') === 'delivered' ? 'selected' : '' ?>>Delivered</option>
+                    <option value="delivered" <?= ($inv['delivery_status'] ?? '') === 'delivered' && !$isDeliveredUnpaid ? 'selected' : '' ?>>Delivered</option>
+                    <option value="delivered_unpaid" <?= $isDeliveredUnpaid ? 'selected' : '' ?>>Delivered but unpaid</option>
                   </select>
                 </div>
                 <div class="col-sm-4 col-12">
@@ -311,9 +318,14 @@ $isConverted = !empty($inv['quotation_id']);
 
         <!-- Summary Calculation Box -->
         <div class="inv-summary-box">
+          <?php $taxInclusive18 = (float)$inv['grand_total'] * 0.18; ?>
           <div class="summary-row">
             <span>Materials Subtotal:</span>
             <strong>₹ <?= number_format((float)$inv['total_amount'], 2) ?></strong>
+          </div>
+          <div class="summary-row" style="color: #16845b;">
+            <span>Transport / Logistics:</span>
+            <strong>+ ₹ <?= number_format((float)$inv['transport_charges'], 2) ?></strong>
           </div>
           <?php if ((float)$inv['margin_percent'] > 0): ?>
           <div class="summary-row" style="color: #16845b;">
@@ -327,6 +339,10 @@ $isConverted = !empty($inv['quotation_id']);
             <strong>- ₹ <?= number_format((float)$inv['total_amount'] * ((float)$inv['discount_percent'] / 100), 2) ?></strong>
           </div>
           <?php endif; ?>
+          <div class="summary-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
+            <span>18% Tax Inclusive Value:</span>
+            <strong>₹ <?= number_format($taxInclusive18, 2) ?></strong>
+          </div>
           <div class="summary-row total">
             <span>Grand Total:</span>
             <span>₹ <?= number_format((float)$inv['grand_total'], 2) ?></span>
@@ -341,5 +357,21 @@ $isConverted = !empty($inv['quotation_id']);
 </div>
 
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const paymentStatus = document.querySelector('[name="payment_status"]');
+    const deliveryStatus = document.querySelector('[name="delivery_status"]');
+    if (!paymentStatus || !deliveryStatus) return;
+
+    deliveryStatus.addEventListener('change', function () {
+        if (deliveryStatus.value === 'delivered_unpaid') paymentStatus.value = 'unpaid';
+    });
+    paymentStatus.addEventListener('change', function () {
+        if (paymentStatus.value !== 'unpaid' && deliveryStatus.value === 'delivered_unpaid') {
+            deliveryStatus.value = 'delivered';
+        }
+    });
+});
+</script>
 </body>
 </html>

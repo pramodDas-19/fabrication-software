@@ -233,7 +233,7 @@ $taxInclusive18 = $grand * 0.18;
 <div class="total-line"><span>Discount (<?php echo number_format($discountPct, 1); ?>%)</span><strong>- ₹ <?php echo number_format($discountAmt, 2); ?></strong></div>
 <?php endif; ?>
 <div class="total-line" style="color: #64748b; font-size: 13px; border-top: 1px dashed #e2e8f0; padding-top: 6px;">
-<span>18% Tax Inclusive Value (Display Only)</span>
+<span>18% Tax Inclusive Value</span>
 <strong style="color: #64748b;">₹ <?php echo number_format($taxInclusive18, 2); ?></strong>
 </div>
 <div class="total-line grand"><span>Grand Total</span><strong>₹ <?php echo number_format($grand, 2); ?></strong></div>

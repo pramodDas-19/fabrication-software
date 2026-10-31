@@ -30,12 +30,16 @@ try {
     }
     $customer = $customerRes->fetch_assoc();
 
-    $margin         = isset($_POST['margin']) ? floatval($_POST['margin']) : 0;
+    $transport_charges = isset($_POST['transport_charges']) ? max(0, floatval($_POST['transport_charges'])) : 0;
     $discount       = isset($_POST['discount']) ? floatval($_POST['discount']) : 0;
     $invoice_date   = !empty($_POST['invoice_date']) ? $conn->real_escape_string($_POST['invoice_date']) : date('Y-m-d');
     $due_date       = !empty($_POST['due_date']) ? $conn->real_escape_string($_POST['due_date']) : date('Y-m-d', strtotime('+15 days'));
     $payment_status = !empty($_POST['payment_status']) ? $conn->real_escape_string($_POST['payment_status']) : 'unpaid';
     $delivery_status = !empty($_POST['delivery_status']) ? $conn->real_escape_string($_POST['delivery_status']) : 'pending';
+    if ($delivery_status === 'delivered_unpaid') {
+        $payment_status = 'unpaid';
+        $delivery_status = 'delivered';
+    }
     $payment_method = !empty($_POST['payment_method']) ? $conn->real_escape_string($_POST['payment_method']) : 'cash';
     $notes          = !empty($_POST['notes']) ? $conn->real_escape_string($_POST['notes']) : '';
 
@@ -111,29 +115,40 @@ try {
         $items_subtotal += $item['amount'];
     }
 
-    $margin_amount   = $items_subtotal * ($margin / 100);
     $discount_amount = $items_subtotal * ($discount / 100);
-    $grand_total     = $items_subtotal + $margin_amount - $discount_amount;
+    $grand_total     = $items_subtotal + $transport_charges - $discount_amount;
 
-    // Generate unique invoice number: INV-YYMMDD-XXXX
-    $seqRes = $conn->query("SELECT COUNT(*) AS total FROM sales_invoices");
-    $seq = ($seqRes) ? (int)$seqRes->fetch_assoc()['total'] + 1 : rand(100, 999);
-    $invoice_number = 'INV-' . date('ymd') . '-' . str_pad($seq, 4, '0', STR_PAD_LEFT);
+    // Match quotation numbering by including the creating employee's code.
+    $empId = (int)($_SESSION['user']['id'] ?? 1);
+    $empCode = !empty($_SESSION['user']['user_code'])
+        ? strtoupper(trim($_SESSION['user']['user_code']))
+        : ('EMP' . $empId);
+    $invoice_number = '';
 
-    // Ensure uniqueness
-    $dupCheck = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$invoice_number'");
-    if ($dupCheck && $dupCheck->num_rows > 0) {
-        $invoice_number .= '-' . rand(10, 99);
+    for ($attempt = 0; $attempt < 10; $attempt++) {
+        $invoice_number = 'INV-' . $empCode . '-' . date('ymd') . '-' . rand(100, 999);
+        $dupCheck = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$invoice_number'");
+        if (!$dupCheck) {
+            throw new Exception("Failed to verify invoice number: " . $conn->error());
+        }
+        if ($dupCheck->num_rows == 0) {
+            break;
+        }
+        $invoice_number = '';
+    }
+
+    if ($invoice_number === '') {
+        throw new Exception("Unable to generate a unique invoice number. Please try again.");
     }
 
     $insertInvoice = "
         INSERT INTO sales_invoices (
             invoice_number, quotation_id, customer_id, invoice_date, due_date,
-            total_amount, margin_percent, discount_percent, grand_total,
+            total_amount, margin_percent, discount_percent, transport_charges, grand_total,
             payment_status, delivery_status, payment_method, notes, status, created_by
         ) VALUES (
             '$invoice_number', NULL, $client_id, '$invoice_date', '$due_date',
-            $items_subtotal, $margin, $discount, $grand_total,
+            $items_subtotal, 0, $discount, $transport_charges, $grand_total,
             '$payment_status', '$delivery_status', '$payment_method', '$notes', 'active', $created_by
         )
     ";

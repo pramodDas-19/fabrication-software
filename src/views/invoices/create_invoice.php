@@ -364,6 +364,15 @@ if ($products_res) {
                             </select>
                         </div>
                         <div class="col-md-3 col-6 mb-3">
+                            <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Delivery Status</label>
+                            <select name="delivery_status" class="form-select">
+                                <option value="pending">Pending</option>
+                                <option value="dispatched">Dispatched</option>
+                                <option value="delivered">Delivered</option>
+                                <option value="delivered_unpaid">Delivered but unpaid</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3 col-6 mb-3">
                             <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Payment Method</label>
                             <select name="payment_method" class="form-select">
                                 <option value="cash">💵 Cash</option>
@@ -387,7 +396,7 @@ if ($products_res) {
                 <div class="sticky-summary">
                     <div class="summary-card">
                         <div class="summary-card-title">
-                            <span><i class="fas fa-calculator me-1"></i> Invoice Summary</span>
+                            <span><i class="fas fa-calculator me-1"></i> Order Summary</span>
                             <span class="badge bg-light text-dark" style="font-size: 11px;">INR (₹)</span>
                         </div>
 
@@ -396,16 +405,16 @@ if ($products_res) {
                             <strong>₹ <span id="itemsSubtotal">0.00</span></strong>
                         </div>
 
-                        <!-- Margin Adjustment Row -->
+                        <!-- Transport / Logistics Adjustment Row -->
                         <div class="summary-line align-items-center">
                             <div class="d-flex align-items-center gap-2">
-                                <span>Margin</span>
-                                <div class="input-group input-group-sm" style="width: 80px;">
-                                    <input type="number" name="margin" id="margin" class="form-control form-control-sm" step="0.5" value="0" style="padding: 2px 6px;">
-                                    <span class="input-group-text" style="padding: 2px 6px;">%</span>
+                                <span>Transport / Logistics</span>
+                                <div class="input-group input-group-sm" style="width: 105px;">
+                                    <span class="input-group-text" style="padding: 2px 6px;">₹</span>
+                                    <input type="number" name="transport_charges" id="transport_charges" class="form-control form-control-sm" step="1" min="0" value="0" style="padding: 2px 6px;" placeholder="0">
                                 </div>
                             </div>
-                            <strong style="color: #16845b;">+ ₹ <span id="marginAmt">0.00</span></strong>
+                            <strong style="color: #16845b;">+ ₹ <span id="transportAmt">0.00</span></strong>
                         </div>
 
                         <!-- Discount Adjustment Row -->
@@ -723,21 +732,20 @@ function recalcAll() {
         subtotalSum += parseFloat($(this).find('.subtotal').val()) || 0;
     });
 
-    const marginPercent = parseFloat($('#margin').val()) || 0;
     const discountPercent = parseFloat($('#discount').val()) || 0;
 
-    const marginAmt = subtotalSum * (marginPercent / 100);
     const discountAmt = subtotalSum * (discountPercent / 100);
-    const grandTotal = subtotalSum + marginAmt - discountAmt;
+    const transportAmt = parseFloat($('#transport_charges').val()) || 0;
+    const grandTotal = subtotalSum + transportAmt - discountAmt;
 
     $('#itemsSubtotal').text(subtotalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-    $('#marginAmt').text(marginAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#transportAmt').text(transportAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#discountAmt').text(discountAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#grandTotalAmt').text(grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#grand_total_input').val(grandTotal.toFixed(2));
 }
 
-$('#margin, #discount').on('input', recalcAll);
+$('#transport_charges, #discount').on('input', recalcAll);
 
 // Add Row
 $('#add_product').click(function () {
@@ -785,6 +793,22 @@ $('#invoiceForm').on('submit', function (e) {
         e.preventDefault();
         alert('Please enter a valid quantity greater than 0 for all selected products.');
     }
+});
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const paymentStatus = document.querySelector('[name="payment_status"]');
+    const deliveryStatus = document.querySelector('[name="delivery_status"]');
+    if (!paymentStatus || !deliveryStatus) return;
+
+    deliveryStatus.addEventListener('change', function () {
+        if (deliveryStatus.value === 'delivered_unpaid') paymentStatus.value = 'unpaid';
+    });
+    paymentStatus.addEventListener('change', function () {
+        if (paymentStatus.value !== 'unpaid' && deliveryStatus.value === 'delivered_unpaid') {
+            deliveryStatus.value = 'delivered';
+        }
+    });
 });
 </script>
 </body>

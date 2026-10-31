@@ -212,7 +212,7 @@ $items = $conn->query("
             </div>
             <?php endif; ?>
             <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
-                <span>18% Tax Inclusive Value (Display Only):</span>
+                <span>18% Tax Inclusive Value:</span>
                 <span>₹<?= number_format($taxInclusive18, 2) ?></span>
             </div>
             <div class="total-row grand">

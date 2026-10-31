@@ -111,7 +111,7 @@ $items = $conn->query("
             <h2>TAX INVOICE</h2>
             <p><strong>Invoice #:</strong> <?= htmlspecialchars($inv['invoice_number']) ?></p>
             <p><strong>Date:</strong> <?= date('d M Y', strtotime($inv['invoice_date'] ?? $inv['created_at'])) ?></p>
-            <p><strong>Status:</strong> <?= strtoupper($inv['payment_status'] ?? 'UNPAID') ?></p>
+            <p><strong>Status:</strong> <?= strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid' && strtolower($inv['delivery_status'] ?? 'pending') === 'delivered' ? 'DELIVERED BUT UNPAID' : strtoupper($inv['payment_status'] ?? 'UNPAID') ?></p>
         </div>
     </div>
 
@@ -127,6 +127,7 @@ $items = $conn->query("
         <div class="info-box">
             <h3>Invoice Terms & Payment</h3>
             <p><strong>Payment Status:</strong> <?= ucfirst($inv['payment_status'] ?? 'Unpaid') ?></p>
+            <p><strong>Delivery Status:</strong> <?= strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid' && strtolower($inv['delivery_status'] ?? 'pending') === 'delivered' ? 'Delivered but unpaid' : ucfirst($inv['delivery_status'] ?? 'Pending') ?></p>
             <p><strong>Payment Mode:</strong> <?= strtoupper($inv['payment_method'] ?? 'CASH') ?></p>
             <?php if (!empty($inv['due_date'])): ?><p><strong>Due Date:</strong> <?= date('d M Y', strtotime($inv['due_date'])) ?></p><?php endif; ?>
             <?php if (!empty($inv['quotation_id'])): ?><p>Ref Quotation: QTN-<?= str_pad($inv['quotation_id'], 4, '0', STR_PAD_LEFT) ?></p><?php endif; ?>
@@ -179,9 +180,14 @@ $items = $conn->query("
 
     <div class="totals-section">
         <div class="totals-box">
+            <?php $taxInclusive18 = (float)$inv['grand_total'] * 0.18; ?>
             <div class="total-row">
                 <span>Materials Subtotal:</span>
                 <strong>₹ <?= number_format((float)$inv['total_amount'], 2) ?></strong>
+            </div>
+            <div class="total-row" style="color: #16845b;">
+                <span>Transport / Logistics:</span>
+                <strong>+ ₹ <?= number_format((float)$inv['transport_charges'], 2) ?></strong>
             </div>
             <?php if ((float)$inv['margin_percent'] > 0): ?>
             <div class="total-row" style="color: #16845b;">
@@ -195,6 +201,10 @@ $items = $conn->query("
                 <strong>- ₹ <?= number_format((float)$inv['total_amount'] * ((float)$inv['discount_percent'] / 100), 2) ?></strong>
             </div>
             <?php endif; ?>
+            <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
+                <span>18% Tax Inclusive Value:</span>
+                <span>₹ <?= number_format($taxInclusive18, 2) ?></span>
+            </div>
             <div class="total-row grand">
                 <span>Grand Total:</span>
                 <span>₹ <?= number_format((float)$inv['grand_total'], 2) ?></span>

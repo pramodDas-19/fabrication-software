@@ -50,9 +50,10 @@ if (isset($_POST['submit'])) {
         $stmt->bind_param("sssssis", $name, $userCode, $email, $hashedPassword, $role, $status, $created_at);
 
         if ($stmt->execute()) {
-            $success = "User added successfully!";
+            header("Location: userlists.php");
+            exit;
         } else {
-            $error = "Error adding user: " . $conn->error();
+            $error = "Error adding user: " . $stmt->error;
         }
     }
 }
