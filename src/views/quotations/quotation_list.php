@@ -246,6 +246,28 @@ if ($res) {
     border-color: #fca5a5;
     color: #dc2626;
   }
+  .btn-convert-full {
+    width: 100%;
+    margin-top: 8px;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #fff !important;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    text-decoration: none;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.22);
+    transition: all 0.2s;
+  }
+  .btn-convert-full:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+  }
 
   /* Table styling fallback */
   .quotation-table th { background: #f8fafc; color: #475569; font-weight: 700; font-size: 12px; text-transform: uppercase; border-bottom: 2px solid #e2e8f0; }
@@ -405,11 +427,6 @@ if ($res) {
             <i class="fas fa-eye me-1"></i> View Details
           </a>
           <?php if (in_array($role, ['admin', 'sales'], true)): ?>
-            <?php if (!$isFinal): ?>
-              <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>" onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')" class="icon-action-btn" title="Convert to Invoice" style="color:#16845b; border-color:#bbf7d0;">
-                <i class="fas fa-file-invoice-dollar" style="font-size: 13px;"></i>
-              </a>
-            <?php endif; ?>
             <a href="quotation_edit.php?id=<?= $qtnId ?>" class="icon-action-btn" title="Edit Quotation">
               <i class="fas fa-pen text-warning" style="font-size: 13px;"></i>
             </a>
@@ -421,6 +438,13 @@ if ($res) {
             </a>
           <?php endif; ?>
         </div>
+        <?php if (in_array($role, ['admin', 'sales'], true) && !$isFinal): ?>
+          <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>"
+             onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')"
+             class="btn-convert-full">
+            <i class="fas fa-file-invoice-dollar"></i> Convert to Invoice
+          </a>
+        <?php endif; ?>
       </div>
       <?php endforeach; ?>
     </div>
@@ -477,25 +501,27 @@ if ($res) {
                 </span>
               </td>
               <td><strong class="text-success" style="font-size: 15px;">₹ <?= number_format((float)$q['grand_total'], 2) ?></strong></td>
-              <td style="text-align: right; padding-right: 20px;">
-                <div class="d-inline-flex gap-1">
-                  <a href="quotation_view.php?id=<?= $qtnId ?>" class="icon-action-btn" title="View Details">
-                    <i class="fas fa-eye text-primary"></i>
-                  </a>
-                  <?php if (in_array($role, ['admin', 'sales'], true)): ?>
-                    <?php if (!$isFinal): ?>
-                      <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>" onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')" class="icon-action-btn" title="Convert to Invoice" style="color:#16845b; border-color:#bbf7d0;">
-                        <i class="fas fa-file-invoice-dollar"></i>
+              <td style="text-align: right; padding-right: 16px; white-space: nowrap;">
+                <div class="d-inline-flex flex-column align-items-end gap-1">
+                  <div class="d-inline-flex gap-1">
+                    <a href="quotation_view.php?id=<?= $qtnId ?>" class="icon-action-btn" title="View Details">
+                      <i class="fas fa-eye text-primary"></i>
+                    </a>
+                    <?php if (in_array($role, ['admin', 'sales'], true)): ?>
+                      <a href="quotation_edit.php?id=<?= $qtnId ?>" class="icon-action-btn" title="Edit">
+                        <i class="fas fa-pen text-warning"></i>
+                      </a>
+                      <a href="quotation_print.php?id=<?= $qtnId ?>" target="_blank" class="icon-action-btn" title="Print PDF">
+                        <i class="fas fa-print text-primary"></i>
+                      </a>
+                      <a href="quotation_delete.php?id=<?= $qtnId ?>" onclick="return confirm('Delete quotation <?= $qtnCode ?>?')" class="icon-action-btn btn-del" title="Delete">
+                        <i class="fas fa-trash-alt text-danger"></i>
                       </a>
                     <?php endif; ?>
-                    <a href="quotation_edit.php?id=<?= $qtnId ?>" class="icon-action-btn" title="Edit">
-                      <i class="fas fa-pen text-warning"></i>
-                    </a>
-                    <a href="quotation_print.php?id=<?= $qtnId ?>" target="_blank" class="icon-action-btn" title="Print PDF">
-                      <i class="fas fa-print text-primary"></i>
-                    </a>
-                    <a href="quotation_delete.php?id=<?= $qtnId ?>" onclick="return confirm('Delete quotation <?= $qtnCode ?>?')" class="icon-action-btn btn-del" title="Delete">
-                      <i class="fas fa-trash-alt text-danger"></i>
+                  </div>
+                  <?php if (in_array($role, ['admin', 'sales'], true) && !$isFinal): ?>
+                    <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>" onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')" class="btn btn-sm btn-success fw-semibold d-inline-flex align-items-center justify-content-center gap-1" style="font-size: 11.5px; padding: 4px 10px; border-radius: 6px; width: 100%;" title="Convert to Invoice">
+                      <i class="fas fa-file-invoice-dollar"></i> Convert to Invoice
                     </a>
                   <?php endif; ?>
                 </div>

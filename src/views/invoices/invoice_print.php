@@ -77,8 +77,12 @@ $items = $conn->query("
         .btn-primary { background: #0f766e; color: #fff; }
         .btn-secondary { background: #e2e8f0; color: #334155; }
         @media print {
-            body { background: #fff; padding: 0; }
-            .invoice-card { box-shadow: none; padding: 0; }
+            @page { size: A4; margin: 10mm 12mm; }
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            body { background: #fff; padding: 0; font-size: 12px; }
+            .invoice-card { box-shadow: none; padding: 0; max-width: 100%; border-radius: 0; }
+            .table-wrap { overflow: visible; }
+            tr, .totals-section, .footer { page-break-inside: avoid; break-inside: avoid; }
             .no-print { display: none; }
         }
         @media (max-width: 640px) {
@@ -163,7 +167,9 @@ $items = $conn->query("
                             <td><?= $num++ ?></td>
                             <td>
                                 <strong><?= htmlspecialchars($it['product_name']) ?></strong>
+                                <?php if (!empty($it['length_label'])): ?> <span style="display:inline-block; background:#f0fdfa; color:#0f766e; border:1px solid #99f6e4; border-radius:4px; padding:1px 6px; font-size:10.5px; font-weight:700;"><?= htmlspecialchars($it['length_label']) ?></span><?php endif; ?>
                                 <?php if ($spec): ?><br><span style="font-size: 11px; color: #64748b;"><?= htmlspecialchars($spec) ?></span><?php endif; ?>
+                                <?php if (!empty($it['item_description'])): ?><br><span style="font-size: 11px; color: #334155; font-style: italic;"><?= htmlspecialchars($it['item_description']) ?></span><?php endif; ?>
                             </td>
                             <td><span style="font-size: 11px; color: #475569;"><?= htmlspecialchars($it['mode'] ?? 'Piece') ?></span></td>
                             <td style="text-align: right; font-weight: 700;"><?= $qty ?></td>
@@ -180,7 +186,10 @@ $items = $conn->query("
 
     <div class="totals-section">
         <div class="totals-box">
-            <?php $taxInclusive18 = (float)$inv['grand_total'] * 0.18; ?>
+            <?php
+              $transportGst18 = round((float)$inv['transport_charges'] * 0.18, 2);
+              $taxInclusive18 = (float)$inv['grand_total'] * 0.18;
+            ?>
             <div class="total-row">
                 <span>Materials Subtotal:</span>
                 <strong>₹ <?= number_format((float)$inv['total_amount'], 2) ?></strong>
@@ -189,6 +198,12 @@ $items = $conn->query("
                 <span>Transport / Logistics:</span>
                 <strong>+ ₹ <?= number_format((float)$inv['transport_charges'], 2) ?></strong>
             </div>
+            <?php if ((float)$inv['transport_charges'] > 0): ?>
+            <div class="total-row" style="color: #16845b;">
+                <span>Transport GST (18%):</span>
+                <strong>+ ₹ <?= number_format($transportGst18, 2) ?></strong>
+            </div>
+            <?php endif; ?>
             <?php if ((float)$inv['margin_percent'] > 0): ?>
             <div class="total-row" style="color: #16845b;">
                 <span>Margin (+<?= (float)$inv['margin_percent'] ?>%):</span>
@@ -202,8 +217,8 @@ $items = $conn->query("
             </div>
             <?php endif; ?>
             <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
-                <span>18% Tax Inclusive Value:</span>
-                <span>₹ <?= number_format($taxInclusive18, 2) ?></span>
+                <span>18% Tax Inclusive</span>
+                <span></span>
             </div>
             <div class="total-row grand">
                 <span>Grand Total:</span>

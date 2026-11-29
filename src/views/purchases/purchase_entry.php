@@ -31,9 +31,75 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     }
 
     .purchase-container {
-        max-width: 1200px;
+        max-width: 1120px;
         margin: 0 auto;
-        padding: 20px;
+        padding: 24px 20px 48px;
+    }
+    .line-item-card {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 22px;
+        margin-bottom: 24px;
+    }
+    .line-item-info {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1e40af;
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 13px;
+        margin-bottom: 16px;
+    }
+    .items-table-wrap {
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        overflow-x: auto;
+        background: #ffffff;
+    }
+    .items-table-wrap table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+    }
+    .items-table-wrap th {
+        background: #f1f5f9;
+        color: #475569;
+        font-weight: 600;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        padding: 12px 14px;
+        text-align: left;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .items-table-wrap td {
+        padding: 12px 14px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .btn-remove-line {
+        background: #fee2e2;
+        color: #dc2626;
+        border: none;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    .btn-remove-line:hover {
+        background: #dc2626;
+        color: #ffffff;
+    }
+    .btn-group {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        padding: 18px 24px;
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
     }
 
     .purchase-header {
@@ -434,6 +500,19 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
             margin-bottom: 8px;
         }
     }
+    .select2-container--default .select2-results__group {
+        background: linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%);
+        color: #1E5AA8;
+        font-weight: 800;
+        font-size: 12.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 8px 12px;
+        border-left: 4px solid #F08A2E;
+        border-top: 1px solid #bfdbfe;
+        border-bottom: 1px solid #bfdbfe;
+        margin-top: 2px;
+    }
 </style>
 
 <body>
@@ -505,14 +584,10 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         </div>
                         
                     </div>
-                    <div class="form-row">
+                    <div class="form-row span-3">
                         <div class="form-group">
                             <label>Invoice Date <span class="required">*</span></label>
                             <input type="date" name="invoice_date" class="form-control" required value="<?= date('Y-m-d') ?>">
-                        </div>
-                        <div class="form-group">
-                            <label>Invoice Total Amount (₹) <span class="required">*</span></label>
-                            <input type="number" step="0.01" name="invoice_total" id="invoiceTotalInput" class="form-control" required placeholder="Auto-calculated from products added or enter total">
                         </div>
                     </div>
                     <div class="form-row span-2">
@@ -571,30 +646,46 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                             </div>
                         </div>
                         <div class="line-item-info" id="lineProductInfo" style="display:none;"></div>
+                        <input type="hidden" id="lineRate" value="0">
                         <div class="form-row">
                             <div class="form-group">
                                 <label>Quantity Received <span class="required">*</span></label>
                                 <input type="number" id="lineQuantity" class="form-control" min="1" placeholder="e.g. 50">
                             </div>
-                            <div class="form-group">
-                                <label>Weight per Piece (kg)</label>
-                                <input type="number" step="0.001" id="lineWeightPerPiece" class="form-control" placeholder="e.g. 12.50">
+                            <div class="form-group" id="lengthFieldWrapper" style="display:none;">
+                                <label>Length (ft) <span class="required">*</span></label>
+                                <select id="lineLength" class="form-control" onchange="onLineLengthChange()">
+                                    <option value="">Select length…</option>
+                                    <option value="18 ft">18 ft</option>
+                                    <option value="19 ft">19 ft</option>
+                                    <option value="20 ft">20 ft</option>
+                                    <option value="21 ft">21 ft</option>
+                                    <option value="22 ft">22 ft</option>
+                                    <option value="custom">Custom / Other (ft)</option>
+                                </select>
+                                <input type="text" id="lineLengthCustom" class="form-control mt-1" style="display:none;" placeholder="e.g. 12 ft or 24 ft">
                             </div>
                             <div class="form-group">
-                                <label>Purchase Rate / Unit (₹) <span class="required">*</span></label>
-                                <input type="number" step="0.01" id="lineRate" class="form-control" placeholder="e.g. 65.00">
+                                <label>Weight per Piece (kg) <span style="font-weight:400; color:#64748b;">(Optional)</span></label>
+                                <input type="number" step="0.001" id="lineWeightPerPiece" class="form-control" placeholder="Optional — e.g. 12.50">
                             </div>
                         </div>
                         <div class="form-row">
                             <div class="form-group">
                                 <label>Storage Location <span class="required">*</span></label>
-                                <select id="lineLocation" class="form-control">
+                                <select id="lineLocation" class="form-control" onchange="populateGridSelect(this.value)">
                                     <option value="">Loading locations…</option>
                                 </select>
                             </div>
-                            <div class="form-group" style="grid-column: span 2;">
-                                <label>Notes</label>
-                                <input type="text" id="lineNotes" class="form-control" placeholder="Optional notes for this item">
+                            <div class="form-group">
+                                <label>Storage Grid <span class="required">*</span></label>
+                                <select id="lineGrid" class="form-control">
+                                    <option value="">Select location first</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Description <span style="font-weight:400; color:#64748b;">(Optional)</span></label>
+                                <input type="text" id="lineNotes" class="form-control" placeholder="Optional description for this item">
                             </div>
                         </div>
                         <div style="text-align: right;">
@@ -609,21 +700,19 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         <table id="itemsTable">
                             <thead>
                                 <tr>
-                                    <th>#</th><th>Product</th><th>Category</th><th>Qty</th><th>Weight/Pc</th><th>Total Wt (kg)</th><th>Rate (₹)</th><th>Total (₹)</th><th>Location</th><th></th>
+                                    <th>#</th><th>Product</th><th>Category</th><th>Qty</th><th>Weight/Pc</th><th>Total Wt (kg)</th><th>Location</th><th>Description</th><th></th>
                                 </tr>
                             </thead>
                             <tbody id="itemsTableBody">
-                                <tr id="noItemsRow"><td colspan="10" style="text-align:center; color:#999;">No products added yet.</td></tr>
+                                <tr id="noItemsRow"><td colspan="9" style="text-align:center; color:#999;">No products added yet.</td></tr>
                             </tbody>
                             <tfoot>
-                                <tr style="font-weight:700;">
+                                <tr style="font-weight:700; background:#f8fafc;">
                                     <td colspan="3">Totals</td>
                                     <td id="totalsQty">0</td>
                                     <td>-</td>
                                     <td id="totalsWeight">0.00 kg</td>
-                                    <td>-</td>
-                                    <td id="totalsCost">₹0.00</td>
-                                    <td colspan="2"></td>
+                                    <td colspan="3"></td>
                                 </tr>
                             </tfoot>
                         </table>
@@ -663,8 +752,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                                 <span class="summary-value" id="summaryInvoiceDate"></span>
                             </div>
                             <div class="summary-item">
-                                <span class="summary-label">Invoice Total:</span>
-                                <span class="summary-value" id="summaryInvoiceTotal"></span>
+                                <span class="summary-label">Pricing Status:</span>
+                                <span class="summary-value" style="color:#d97706;">To be entered by Admin during Approval</span>
                             </div>
                         </div>
 
@@ -674,7 +763,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                             <div class="items-table-wrap">
                                 <table id="summaryItemsTable">
                                     <thead>
-                                        <tr><th>Product</th><th>Category</th><th>Qty</th><th>Weight/Pc</th><th>Total Wt</th><th>Rate</th><th>Amount</th><th>Location</th></tr>
+                                        <tr><th>Product</th><th>Category</th><th>Qty</th><th>Weight/Pc</th><th>Total Wt</th><th>Location</th><th>Description</th></tr>
                                     </thead>
                                     <tbody id="summaryItemsBody"></tbody>
                                 </table>
@@ -686,10 +775,6 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                             <div class="summary-item">
                                 <span class="summary-label">Total Weight:</span>
                                 <span class="summary-value" id="summaryTotalWeight"></span>
-                            </div>
-                            <div class="summary-item">
-                                <span class="summary-label">Total Products Cost:</span>
-                                <span class="summary-value" id="summaryTotalCost"></span>
                             </div>
                         </div>
                     </div>
@@ -794,19 +879,24 @@ function escapeHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-    const invoiceTotal = document.querySelector('input[name="invoice_total"]');
-    const taxRate = document.querySelector('input[name="tax_rate"]');
-    const discount = document.querySelector('input[name="discount"]');
+function isLengthClassifiedCategory(catName) {
+    const norm = String(catName || '').trim().toLowerCase();
+    if (!norm) return false;
+    if (norm === 'angle i beam flat & s/r bars' || norm === 'a.i.f.b') return true;
+    return norm.includes('angle') && norm.includes('beam') && norm.includes('flat');
+}
 
-    if (invoiceTotal) {
-        invoiceTotal.addEventListener('input', function() {
-            this.dataset.userEdited = '1';
-            calculateNetAmount();
-        });
+function onLineLengthChange() {
+    const sel = document.getElementById('lineLength');
+    const custom = document.getElementById('lineLengthCustom');
+    if (sel && custom) {
+        custom.style.display = (sel.value === 'custom') ? '' : 'none';
+        if (sel.value !== 'custom') custom.value = '';
     }
-    if (taxRate) taxRate.addEventListener('input', calculateNetAmount);
-    if (discount) discount.addEventListener('input', calculateNetAmount);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+
 
     loadLineProducts();
     loadLocations();
@@ -821,22 +911,32 @@ document.addEventListener('DOMContentLoaded', function() {
         const rateInput = document.getElementById('lineRate');
         const locSelect = document.getElementById('lineLocation');
         const infoBox = document.getElementById('lineProductInfo');
+        const lenWrap = document.getElementById('lengthFieldWrapper');
+        const lenSel = document.getElementById('lineLength');
+        const lenCustom = document.getElementById('lineLengthCustom');
 
         qtyInput.value = '';
         weightPcInput.value = '';
         rateInput.value = '';
+        if (lenSel) lenSel.value = '';
+        if (lenCustom) { lenCustom.value = ''; lenCustom.style.display = 'none'; }
 
         if (!prod) {
             categoryInput.value = '';
             subcategoryInput.value = '';
             infoBox.style.display = 'none';
+            if (lenWrap) lenWrap.style.display = 'none';
             return;
+        }
+
+        if (lenWrap) {
+            lenWrap.style.display = isLengthClassifiedCategory(prod.category) ? '' : 'none';
         }
 
         categoryInput.value = prod.category || '';
         subcategoryInput.value = prod.subcategory || '';
         infoBox.style.display = '';
-        infoBox.innerHTML = `<strong>${escapeHtml(prod.mode || 'Not specified')}</strong> &middot; Current Stock: ${prod.stock} pcs &middot; Current Rate: ₹${(parseFloat(prod.rate) || 0).toFixed(2)}/unit` +
+        infoBox.innerHTML = `<strong>${escapeHtml(prod.mode || 'Not specified')}</strong> &middot; Current Stock: ${prod.stock} pcs` +
             (prod.location ? ` &middot; Home Location: <strong>${escapeHtml(prod.location)}</strong>` : '');
 
         // Pre-fill suggested standard unit weight or rate if present, but keep completely editable
@@ -853,6 +953,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (prod.location && locSelect.querySelector(`option[value="${CSS.escape(prod.location)}"]`)) {
             locSelect.value = prod.location;
+            populateGridSelect(prod.location, prod.grid || '');
+        } else {
+            populateGridSelect('');
         }
     });
 });
@@ -887,10 +990,43 @@ function loadLineProducts() {
             initProductSelect2();
             return;
         }
+        const grouped = {};
+        prods.forEach(p => {
+            const cat = p.category || 'Uncategorized';
+            if (!grouped[cat]) grouped[cat] = [];
+            grouped[cat].push(p);
+        });
+        const sortedCats = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
         sel.innerHTML = '<option value="">Search or select product...</option>' +
-            prods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.size ? ' - ' + escapeHtml(p.size) : ''} (Stock: ${p.stock})</option>`).join('');
+            sortedCats.map(cat => {
+                const opts = grouped[cat]
+                    .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                    .map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.size ? ' - ' + escapeHtml(p.size) : ''} (Stock: ${p.stock})</option>`)
+                    .join('');
+                return `<optgroup label="${escapeHtml(cat)}">${opts}</optgroup>`;
+            }).join('');
         initProductSelect2();
     });
+}
+
+function populateGridSelect(locCode, preselectGrid = '') {
+    const gridSel = document.getElementById('lineGrid');
+    const locObj = locationsData.find(l => l.location_code === locCode);
+    const grids = locObj ? (locObj.grids || []) : [];
+    if (!locCode) {
+        gridSel.innerHTML = '<option value="">Select location first</option>';
+        return;
+    }
+    if (grids.length === 0) {
+        const defG = locCode.toUpperCase() + '-G1';
+        gridSel.innerHTML = `<option value="${defG}">${defG} (Default)</option>`;
+        return;
+    }
+    gridSel.innerHTML = grids.map(g => {
+        const free = Math.max(0, (parseInt(g.capacity, 10) || 500) - (parseFloat(g.used_units) || 0));
+        const sel = (preselectGrid && g.grid_code === preselectGrid) ? 'selected' : '';
+        return `<option value="${escapeAttr(g.grid_code)}" ${sel}>${escapeHtml(g.grid_code)} (Free: ${free} / ${g.capacity})</option>`;
+    }).join('');
 }
 
 function loadLocations() {
@@ -919,6 +1055,7 @@ function resetProductSelection() {
     document.getElementById('lineWeightPerPiece').value = '';
     document.getElementById('lineRate').value = '';
     document.getElementById('lineLocation').value = '';
+    populateGridSelect('');
 }
 
 function addLineItem() {
@@ -930,20 +1067,37 @@ function addLineItem() {
     const weightPerPiece = parseFloat(document.getElementById('lineWeightPerPiece').value) || 0;
     const rate = parseFloat(document.getElementById('lineRate').value) || 0;
     const locSel = document.getElementById('lineLocation');
+    const gridSel = document.getElementById('lineGrid');
     const notes = document.getElementById('lineNotes').value.trim();
 
     if (!prod) { alert('Please select a product.'); return; }
     if (qty <= 0) { alert('Please enter a valid quantity.'); return; }
-    if (rate <= 0) { alert('Please enter a valid purchase rate / unit.'); return; }
     if (!locSel.value) { alert('Please select a storage location.'); return; }
+    if (!gridSel.value) { alert('Please select a storage grid.'); return; }
 
     const catName = catSel.value || 'General';
     const subName = subSel.value || '';
     const locCode = locSel.value;
+    const gridCode = gridSel.value;
 
     const totalWeight = weightPerPiece > 0 ? (qty * weightPerPiece) : 0;
     const isWeightBased = (prod.mode === 'per_kg' || prod.mode === 'weight_x_cost' || prod.mode === 'Weight x Cost');
     const totalCost = (isWeightBased && totalWeight > 0) ? (totalWeight * rate) : (qty * rate);
+
+    let lengthLabel = '';
+    if (isLengthClassifiedCategory(catName)) {
+        const lenSelVal = (document.getElementById('lineLength')?.value || '').trim();
+        if (lenSelVal === 'custom') {
+            lengthLabel = (document.getElementById('lineLengthCustom')?.value || '').trim();
+        } else {
+            lengthLabel = lenSelVal;
+        }
+        if (!lengthLabel) {
+            alert('Please select or enter the Length (ft) for Angle I beam flat & s/r bars.');
+            document.getElementById('lineLength')?.focus();
+            return;
+        }
+    }
 
     purchaseItems.push({
         product_id: prod.id,
@@ -951,12 +1105,14 @@ function addLineItem() {
         category_name: catName,
         subcategory_name: subName,
         mode: prod.mode || '',
+        length_label: lengthLabel,
         quantity: qty,
         weight_per_piece: weightPerPiece,
         weight: totalWeight,
         rate: rate,
         cost: totalCost,
         location: locCode,
+        grid: gridCode,
         notes: notes
     });
 
@@ -989,19 +1145,18 @@ function renderItemsTable() {
     document.getElementById('itemsCount').textContent = purchaseItems.length;
 
     if (purchaseItems.length === 0) {
-        tbody.innerHTML = '<tr id="noItemsRow"><td colspan="10" style="text-align:center; color:#999;">No products added yet.</td></tr>';
+        tbody.innerHTML = '<tr id="noItemsRow"><td colspan="9" style="text-align:center; color:#999;">No products added yet.</td></tr>';
     } else {
         tbody.innerHTML = purchaseItems.map((item, idx) => `
             <tr>
                 <td>${idx + 1}</td>
-                <td><strong>${escapeHtml(item.product_name)}</strong></td>
+                <td><strong>${escapeHtml(item.product_name)}</strong>${item.length_label ? ` <span class="badge bg-info text-dark" style="font-size:11px;">${escapeHtml(item.length_label)}</span>` : ''}</td>
                 <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
                 <td><strong>${item.quantity}</strong></td>
                 <td>${item.weight_per_piece ? item.weight_per_piece.toFixed(2) + ' kg' : '-'}</td>
                 <td>${item.weight ? item.weight.toFixed(2) + ' kg' : '-'}</td>
-                <td>₹${item.rate.toFixed(2)}</td>
-                <td><strong>₹${item.cost.toFixed(2)}</strong></td>
-                <td><span class="badge bg-light text-dark">${escapeHtml(item.location)}</span></td>
+                <td><span class="badge bg-light text-dark">${escapeHtml(item.location)}${item.grid ? ' &middot; ' + escapeHtml(item.grid) : ''}</span></td>
+                <td>${item.notes ? escapeHtml(item.notes) : '<span class="text-muted">-</span>'}</td>
                 <td><button type="button" class="btn-remove-line" onclick="removeLineItem(${idx})">✕</button></td>
             </tr>
         `).join('');
@@ -1009,19 +1164,13 @@ function renderItemsTable() {
 
     const totalQty = purchaseItems.reduce((s, i) => s + i.quantity, 0);
     const totalWeight = purchaseItems.reduce((s, i) => s + i.weight, 0);
-    const totalCost = purchaseItems.reduce((s, i) => s + i.cost, 0);
     document.getElementById('totalsQty').textContent = totalQty;
     document.getElementById('totalsWeight').textContent = totalWeight.toFixed(2) + ' kg';
-    document.getElementById('totalsCost').textContent = '₹' + totalCost.toFixed(2);
     renderSummaryItems();
 }
 
 function updateAutoInvoiceTotal() {
-    const invTotal = document.getElementById('invoiceTotalInput');
-    if (invTotal && !invTotal.dataset.userEdited) {
-        const sum = purchaseItems.reduce((s, i) => s + i.cost, 0);
-        invTotal.value = sum.toFixed(2);
-    }
+    // Invoice total is automatically calculated from line items on save and in Step 3 summary.
 }
 
 function goToStep(step) {
@@ -1086,17 +1235,16 @@ function renderSummaryItems() {
         bodyEl.innerHTML = purchaseItems.length
             ? purchaseItems.map(item => `
                 <tr>
-                    <td><strong>${escapeHtml(item.product_name)}</strong></td>
+                    <td><strong>${escapeHtml(item.product_name)}</strong>${item.length_label ? ` <span class="badge bg-info text-dark" style="font-size:11px;">${escapeHtml(item.length_label)}</span>` : ''}</td>
                     <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
                     <td>${item.quantity}</td>
                     <td>${item.weight_per_piece ? item.weight_per_piece.toFixed(2) + ' kg' : '-'}</td>
                     <td>${item.weight ? item.weight.toFixed(2) + ' kg' : '-'}</td>
-                    <td>₹${item.rate.toFixed(2)}</td>
-                    <td><strong>₹${item.cost.toFixed(2)}</strong></td>
-                    <td>${escapeHtml(item.location)}</td>
+                    <td>${escapeHtml(item.location)}${item.grid ? ' &middot; ' + escapeHtml(item.grid) : ''}</td>
+                    <td>${item.notes ? escapeHtml(item.notes) : '-'}</td>
                 </tr>
             `).join('')
-            : '<tr><td colspan="8" style="text-align:center; color:#6c757d;">No products added yet.</td></tr>';
+            : '<tr><td colspan="7" style="text-align:center; color:#6c757d;">No products added yet.</td></tr>';
     }
 
     const totalQty = purchaseItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -1117,8 +1265,9 @@ function updateSummary() {
     if (sInvoice) sInvoice.textContent = document.querySelector('input[name="invoice_number"]').value;
     const sDate = document.getElementById('summaryInvoiceDate');
     if (sDate) sDate.textContent = document.querySelector('input[name="invoice_date"]').value;
+    const calcTotal = purchaseItems.reduce((sum, item) => sum + item.cost, 0);
     const sTotal = document.getElementById('summaryInvoiceTotal');
-    if (sTotal) sTotal.textContent = '₹' + document.querySelector('input[name="invoice_total"]').value;
+    if (sTotal) sTotal.textContent = '₹' + calcTotal.toFixed(2);
 
     renderSummaryItems();
 }
@@ -1140,6 +1289,7 @@ function savePurchaseEntry(approvalMode = 'direct') {
         formData.append('rate[]', item.rate);
         formData.append('cost[]', item.cost);
         formData.append('location[]', item.location);
+        formData.append('grid[]', item.grid || '');
         formData.append('notes[]', item.notes || '');
     });
 
@@ -1214,8 +1364,7 @@ function resetForm() {
     resetProductSelection();
     document.getElementById('lineNotes').value = '';
 
-    const invTotal = document.getElementById('invoiceTotalInput');
-    if (invTotal) delete invTotal.dataset.userEdited;
+
 
     const btns = document.querySelectorAll('#step3 button');
     btns.forEach(b => b.disabled = false);

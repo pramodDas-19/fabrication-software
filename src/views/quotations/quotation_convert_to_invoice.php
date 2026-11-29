@@ -52,7 +52,13 @@ try {
     $dueDate         = date('Y-m-d', strtotime('+15 days'));
 
     // Generate unique invoice number: INV-YYMMDD-XXXX
-    $baseInvNum = 'INV-' . date('ymd') . '-' . str_pad($quotationId, 4, '0', STR_PAD_LEFT);
+    $empCodeRes = $conn->query("SELECT user_code FROM users WHERE id = $createdBy LIMIT 1");
+    $empCodeRow = $empCodeRes ? $empCodeRes->fetch_assoc() : null;
+    $empCode = !empty($empCodeRow['user_code']) ? strtoupper(trim($empCodeRow['user_code'])) : ('EMP' . $createdBy);
+    $maxInvRes = $conn->query("SELECT COALESCE(MAX(id), 0) AS max_id FROM sales_invoices");
+    $nextInvSeq = ($maxInvRes ? (int)$maxInvRes->fetch_assoc()['max_id'] : 0) + 1;
+    $candidate = 'INV-' . $empCode . '-' . str_pad((string)$nextInvSeq, 3, '0', STR_PAD_LEFT);
+    $baseInvNum = $candidate;
     $checkInv = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$baseInvNum'");
     $invoiceNumber = ($checkInv && $checkInv->num_rows > 0) ? $baseInvNum . '-' . rand(10, 99) : $baseInvNum;
 
@@ -108,12 +114,18 @@ try {
         $amount     = (float)($item['amount'] ?? $item['total'] ?? 0);
         $total      = (float)($item['total'] ?? $item['amount'] ?? 0);
 
+        require_once __DIR__ . '/../../config/length_stock_helper.php';
+        ensureLengthStockSchema($conn);
+        $lengthLabel = trim((string)($item['length_label'] ?? ''));
+        $lenEsc      = $conn->real_escape_string($lengthLabel);
+        $descEsc     = $conn->real_escape_string(trim((string)($item['item_description'] ?? '')));
+
         $insertItemSql = "
             INSERT INTO sales_invoice_items (
-                invoice_id, product_id, mode, quantity, weight, size,
+                invoice_id, product_id, mode, length_label, item_description, quantity, weight, size,
                 base_price, adjustment, final_price, rate, amount, total
             ) VALUES (
-                $invoiceId, $productId, '$mode', $qty, $weight, '$size',
+                $invoiceId, $productId, '$mode', '$lenEsc', '$descEsc', $qty, $weight, '$size',
                 $basePrice, $adjustment, $finalPrice, $rate, $amount, $total
             )
         ";
@@ -124,9 +136,13 @@ try {
 
         // Deduct inventory (can reflect negative/backorder if stock is 0 as per Option B)
         $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $productId");
+        if ($lengthLabel !== '') {
+            deductProductLengthStock($conn, $productId, $lengthLabel, $qty);
+        }
 
-        $remarks = "Quotation QTN-" . str_pad($quotationId, 4, '0', STR_PAD_LEFT) . " converted to Invoice " . $invoiceNumber;
-        $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'OUT', $qty, '$remarks')");
+        $lenNote = $lengthLabel !== '' ? " [$lengthLabel]" : '';
+        $remarks = "Quotation QTN-" . str_pad($quotationId, 4, '0', STR_PAD_LEFT) . " converted to Invoice " . $invoiceNumber . $lenNote;
+        $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'OUT', $qty, '" . $conn->real_escape_string($remarks) . "')");
 
         // Cut-Piece tracking (Method 2: Per Running Meter cut-piece rule)
         $modeLower = strtolower($mode);

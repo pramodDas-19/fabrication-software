@@ -16,7 +16,7 @@ $subcategoryId = isset($_GET['subcategory_id']) && $_GET['subcategory_id'] !== '
 
 $sql = "SELECT p.product_id, p.product_name, p.calculation_mode, p.weight,
                COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS size,
-               p.rate, p.quantity, p.location_code, p.brand_name,
+               p.rate, p.quantity, p.location_code, p.grid_code, p.brand_name,
                p.category_id, c.category_name,
                p.subcategory_id, s.subcategory_name
         FROM products p
@@ -44,6 +44,7 @@ if ($result) {
             'rate' => (float)$row['rate'],
             'stock' => (int)$row['quantity'],
             'location' => $row['location_code'] ?? '',
+            'grid' => $row['grid_code'] ?? '',
             'brand' => $row['brand_name'] ?? '',
             'category_id' => (int)($row['category_id'] ?? 0),
             'category' => $row['category_name'] ?? '',

@@ -86,7 +86,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $discountAmount = $itemsSubtotal * ($discountPercent / 100);
-        $grandTotal = $itemsSubtotal + $transportCharges - $discountAmount;
+        $transportGst   = round($transportCharges * 0.18, 2);
+        $grandTotal = $itemsSubtotal + $transportCharges + $transportGst - $discountAmount;
 
         // 1. Update Quotation record
         $updateQ = "UPDATE quotations SET 
@@ -636,6 +637,10 @@ if ($existingItemsRes) {
                                 <span class="input-group-text bg-light text-primary font-weight-bold">₹</span>
                                 <input type="number" step="0.01" min="0" name="transport_charges" id="transport_charges" class="form-control text-end font-weight-bold" value="<?= (float)($quotation['transport_charges'] ?? 0) ?>">
                             </div>
+                            <div class="d-flex justify-content-between text-muted mt-1" style="font-size: 11px;">
+                                <span>Transport GST (18%):</span>
+                                <span class="text-success">+ ₹ <span id="transportGstAmt"><?= number_format((float)($quotation['transport_charges'] ?? 0) * 0.18, 2) ?></span></span>
+                            </div>
                         </div>
 
                         <!-- Discount (%) -->
@@ -937,12 +942,14 @@ function recalcAll() {
     });
 
     const transport = parseFloat($('#transport_charges').val()) || 0;
+    const transportGst = Math.round(transport * 0.18 * 100) / 100;
     const discountPercent = parseFloat($('#discount').val()) || 0;
 
     const discountAmt = subtotalSum * (discountPercent / 100);
-    const grandTotal = subtotalSum + transport - discountAmt;
+    const grandTotal = subtotalSum + transport + transportGst - discountAmt;
 
     $('#itemsSubtotal').text(subtotalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#transportGstAmt').text(transportGst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#discountAmt').text(discountAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#grandTotalAmt').text(grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#grand_total_input').val(grandTotal.toFixed(2));

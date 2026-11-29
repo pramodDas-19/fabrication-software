@@ -113,16 +113,22 @@ try {
             ? floatval($_POST['final_price'][$i])
             : ($base_price + $adjustment);
 
-        $amount = $qty * $final_price;
+        $length_label = trim((string)($_POST['length_label'][$i] ?? ''));
+        $item_description = trim((string)($_POST['item_description'][$i] ?? ''));
+        $amount = (isset($_POST['subtotal'][$i]) && $_POST['subtotal'][$i] !== '' && floatval($_POST['subtotal'][$i]) > 0)
+            ? floatval($_POST['subtotal'][$i])
+            : ($qty * $final_price);
 
         $items[] = [
-            'product_id'  => $product_id,
-            'mode'        => $mode,
-            'qty'         => $qty,
-            'base_price'  => $base_price,
-            'adjustment'  => $adjustment,
-            'final_price' => $final_price,
-            'amount'      => $amount,
+            'product_id'       => $product_id,
+            'mode'             => $mode,
+            'length_label'     => $length_label,
+            'item_description' => $item_description,
+            'qty'              => $qty,
+            'base_price'       => $base_price,
+            'adjustment'       => $adjustment,
+            'final_price'      => $final_price,
+            'amount'           => $amount,
         ];
     }
 
@@ -137,7 +143,8 @@ try {
 
     $margin_amount   = $items_subtotal * ($margin / 100);
     $discount_amount = $items_subtotal * ($discount / 100);
-    $grand_total     = $items_subtotal + $transport_charges + $margin_amount - $discount_amount;
+    $transport_gst   = round($transport_charges * 0.18, 2);
+    $grand_total     = $items_subtotal + $transport_charges + $transport_gst + $margin_amount - $discount_amount;
 
     /* ===============================
        Save Quotation (with Employee ID)
@@ -146,7 +153,20 @@ try {
     $created_at = date('Y-m-d H:i:s');
     $empId = (int)($_SESSION['user']['id'] ?? 1);
     $empCode = !empty($_SESSION['user']['user_code']) ? strtoupper(trim($_SESSION['user']['user_code'])) : ('EMP' . $empId);
-    $quotation_number = 'QTN-' . $empCode . '-' . date('ymd') . '-' . rand(100, 999);
+    $maxRes = $conn->query("SELECT COALESCE(MAX(id), 0) AS max_id FROM quotations");
+    $nextSeq = ($maxRes ? (int)$maxRes->fetch_assoc()['max_id'] : 0) + 1;
+    $quotation_number = '';
+    for ($attempt = 0; $attempt < 20; $attempt++) {
+        $candidate = 'QTN-' . $empCode . '-' . str_pad((string)($nextSeq + $attempt), 3, '0', STR_PAD_LEFT);
+        $dup = $conn->query("SELECT id FROM quotations WHERE quotation_number = '$candidate'");
+        if (!$dup || $dup->num_rows === 0) {
+            $quotation_number = $candidate;
+            break;
+        }
+    }
+    if ($quotation_number === '') {
+        $quotation_number = 'QTN-' . $empCode . '-' . rand(100, 999);
+    }
 
     $sql = "
     INSERT INTO quotations
@@ -186,13 +206,20 @@ try {
        Save Products
     ================================ */
 
+    require_once __DIR__ . '/../../config/length_stock_helper.php';
+    ensureLengthStockSchema($conn);
+
     foreach ($items as $item) {
+        $lenEsc = $conn->real_escape_string($item['length_label'] ?? '');
+        $descEsc = $conn->real_escape_string($item['item_description'] ?? '');
         $conn->query("
             INSERT INTO quotation_items
             (
                 quotation_id,
                 product_id,
                 mode,
+                length_label,
+                item_description,
                 quantity,
                 base_price,
                 adjustment,
@@ -206,6 +233,8 @@ try {
                 '$quotation_id',
                 '{$item['product_id']}',
                 '{$item['mode']}',
+                '$lenEsc',
+                '$descEsc',
                 '{$item['qty']}',
                 '{$item['base_price']}',
                 '{$item['adjustment']}',

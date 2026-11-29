@@ -86,23 +86,26 @@ try {
             ? floatval($_POST['final_price'][$i])
             : ($base_price + $adjustment);
 
-        $amount = $qty * $final_price;
-        if ((strtolower($mode) === 'weight_x_cost' || strtolower($mode) === 'weight x cost') && $weight > 0) {
-            $amount = $qty * $final_price * $weight;
-        }
+        $length_label = trim((string)($_POST['length_label'][$i] ?? ''));
+        $item_description = trim((string)($_POST['item_description'][$i] ?? ''));
+        $amount = (isset($_POST['subtotal'][$i]) && $_POST['subtotal'][$i] !== '' && floatval($_POST['subtotal'][$i]) > 0)
+            ? floatval($_POST['subtotal'][$i])
+            : ((strtolower($mode) === 'weight_x_cost' || strtolower($mode) === 'weight x cost') && $weight > 0 ? ($qty * $final_price * $weight) : ($qty * $final_price));
 
         $items[] = [
-            'product_id'  => $product_id,
-            'mode'        => $mode,
-            'qty'         => $qty,
-            'weight'      => $weight,
-            'size'        => $size,
-            'base_price'  => $base_price,
-            'adjustment'  => $adjustment,
-            'final_price' => $final_price,
-            'rate'        => $final_price,
-            'amount'      => $amount,
-            'allocation'  => !empty($_POST['bundle_allocation'][$i]) ? $_POST['bundle_allocation'][$i] : null,
+            'product_id'       => $product_id,
+            'mode'             => $mode,
+            'length_label'     => $length_label,
+            'item_description' => $item_description,
+            'qty'              => $qty,
+            'weight'           => $weight,
+            'size'             => $size,
+            'base_price'       => $base_price,
+            'adjustment'       => $adjustment,
+            'final_price'      => $final_price,
+            'rate'             => $final_price,
+            'amount'           => $amount,
+            'allocation'       => !empty($_POST['bundle_allocation'][$i]) ? $_POST['bundle_allocation'][$i] : null,
         ];
     }
 
@@ -116,25 +119,28 @@ try {
     }
 
     $discount_amount = $items_subtotal * ($discount / 100);
-    $grand_total     = $items_subtotal + $transport_charges - $discount_amount;
+    $transport_gst   = round($transport_charges * 0.18, 2);
+    $grand_total     = $items_subtotal + $transport_charges + $transport_gst - $discount_amount;
 
     // Match quotation numbering by including the creating employee's code.
     $empId = (int)($_SESSION['user']['id'] ?? 1);
     $empCode = !empty($_SESSION['user']['user_code'])
         ? strtoupper(trim($_SESSION['user']['user_code']))
         : ('EMP' . $empId);
+    $maxRes = $conn->query("SELECT COALESCE(MAX(id), 0) AS max_id FROM sales_invoices");
+    $nextSeq = ($maxRes ? (int)$maxRes->fetch_assoc()['max_id'] : 0) + 1;
     $invoice_number = '';
 
-    for ($attempt = 0; $attempt < 10; $attempt++) {
-        $invoice_number = 'INV-' . $empCode . '-' . date('ymd') . '-' . rand(100, 999);
-        $dupCheck = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$invoice_number'");
+    for ($attempt = 0; $attempt < 20; $attempt++) {
+        $candidate = 'INV-' . $empCode . '-' . str_pad((string)($nextSeq + $attempt), 3, '0', STR_PAD_LEFT);
+        $dupCheck = $conn->query("SELECT id FROM sales_invoices WHERE invoice_number = '$candidate'");
         if (!$dupCheck) {
             throw new Exception("Failed to verify invoice number: " . $conn->error());
         }
         if ($dupCheck->num_rows == 0) {
+            $invoice_number = $candidate;
             break;
         }
-        $invoice_number = '';
     }
 
     if ($invoice_number === '') {
@@ -172,12 +178,16 @@ try {
         $rate = $it['rate'];
         $amt  = $it['amount'];
 
+        require_once __DIR__ . '/../../config/length_stock_helper.php';
+        ensureLengthStockSchema($conn);
+        $lenEsc = $conn->real_escape_string($it['length_label'] ?? '');
+        $descEsc = $conn->real_escape_string($it['item_description'] ?? '');
         $insertItem = "
             INSERT INTO sales_invoice_items (
-                invoice_id, product_id, mode, quantity, weight, size,
+                invoice_id, product_id, mode, length_label, item_description, quantity, weight, size,
                 base_price, adjustment, final_price, rate, amount, total
             ) VALUES (
-                $invoice_id, $pid, '$mode', $qty, $w, '$s',
+                $invoice_id, $pid, '$mode', '$lenEsc', '$descEsc', $qty, $w, '$s',
                 $bp, $adj, $fp, $rate, $amt, $amt
             )
         ";
@@ -227,8 +237,34 @@ try {
         } else {
             // Standard Deduction
             $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $pid");
-            $remarks = "Direct Invoice $invoice_number Generated";
-            $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($pid, 'OUT', $qty, '$remarks')");
+            if (!empty($it['length_label'])) {
+                deductProductLengthStock($conn, $pid, $it['length_label'], $qty);
+            }
+            $lenNote = !empty($it['length_label']) ? " [{$it['length_label']}]" : '';
+            $remarks = "Direct Invoice $invoice_number Generated" . $lenNote;
+            $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($pid, 'OUT', $qty, '" . $conn->real_escape_string($remarks) . "')");
+
+            // Deduct from product_locations, warehouse_grids & warehouse_locations
+            $pLocRow = $conn->query("SELECT location_code, grid_code FROM products WHERE product_id = $pid LIMIT 1")->fetch_assoc();
+            if ($pLocRow && !empty($pLocRow['location_code'])) {
+                $dLoc  = $conn->real_escape_string($pLocRow['location_code']);
+                $dGrid = $conn->real_escape_string($pLocRow['grid_code'] ?: (strtoupper($pLocRow['location_code']) . '-G1'));
+                $conn->query("UPDATE product_locations SET quantity = MAX(0, quantity - $qty), updated_at = CURRENT_TIMESTAMP WHERE product_id = $pid AND UPPER(location_code) = UPPER('$dLoc') AND UPPER(COALESCE(grid_code, '')) = UPPER('$dGrid')");
+                $gRow = $conn->query("SELECT id, capacity, used_units FROM warehouse_grids WHERE UPPER(location_code) = UPPER('$dLoc') AND UPPER(grid_code) = UPPER('$dGrid') LIMIT 1")->fetch_assoc();
+                if ($gRow) {
+                    $gNewUsed = max(0, (float)$gRow['used_units'] - $qty);
+                    $gCap = max(1, (int)$gRow['capacity']);
+                    $gSt = ($gNewUsed <= 0) ? 'empty' : (($gNewUsed < $gCap) ? 'partial' : 'occupied');
+                    $conn->query("UPDATE warehouse_grids SET used_units = $gNewUsed, status = '$gSt' WHERE id = " . (int)$gRow['id']);
+                }
+                $wRow = $conn->query("SELECT id, capacity, used_units FROM warehouse_locations WHERE UPPER(location_code) = UPPER('$dLoc') LIMIT 1")->fetch_assoc();
+                if ($wRow) {
+                    $wNewUsed = max(0, (float)$wRow['used_units'] - $qty);
+                    $wCap = max(1, (int)$wRow['capacity']);
+                    $wSt = ($wNewUsed <= 0) ? 'empty' : (($wNewUsed < $wCap) ? 'partial' : 'occupied');
+                    $conn->query("UPDATE warehouse_locations SET used_units = $wNewUsed, status = '$wSt' WHERE id = " . (int)$wRow['id']);
+                }
+            }
 
             // Cut-Piece tracking
             $modeLower = strtolower($mode);

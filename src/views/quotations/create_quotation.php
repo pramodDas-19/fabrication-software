@@ -10,19 +10,21 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
 $role = $_SESSION['user']['role'];
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/length_stock_helper.php';
 $selected_customer = $_GET['new_customer'] ?? '';
+$lengthStockMap = getProductLengthStockMap($conn);
 
-// Pre-fetch all products for dropdown
+// Pre-fetch all products for dropdown (grouped by category)
 $products_res = $conn->query("
-    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, c.category_name
+    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, COALESCE(NULLIF(c.category_name, ''), 'Uncategorized') AS category_name
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
-    ORDER BY p.product_name ASC
+    ORDER BY category_name ASC, p.product_name ASC
 ");
-$all_products = [];
+$grouped_products = [];
 if ($products_res) {
     while ($p = $products_res->fetch_assoc()) {
-        $all_products[] = $p;
+        $grouped_products[$p['category_name']][] = $p;
     }
 }
 ?>
@@ -270,6 +272,19 @@ if ($products_res) {
         background: #f1f5f9;
         color: #1e293b;
     }
+    .select2-container--default .select2-results__group {
+        background: linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%);
+        color: #1E5AA8;
+        font-weight: 800;
+        font-size: 12.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 8px 12px;
+        border-left: 4px solid #F08A2E;
+        border-top: 1px solid #bfdbfe;
+        border-bottom: 1px solid #bfdbfe;
+        margin-top: 2px;
+    }
 </style>
 <body>
 <div id="global-loader"><div class="whirly-loader"></div></div>
@@ -383,17 +398,22 @@ if ($products_res) {
                                 <div class="flex-grow-1">
                                     <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
                                         <option value="">-- Select Material --</option>
-                                        <?php foreach ($all_products as $p): ?>
-                                            <option value="<?= $p['product_id'] ?>"
-                                                    data-rate="<?= (float)$p['rate'] ?>"
-                                                    data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
-                                                    data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
-                                                    data-stock="<?= (float)$p['stock'] ?>"
-                                                    data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
-                                                    data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
-                                                    data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
-                                                <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
-                                            </option>
+                                        <?php foreach ($grouped_products as $catLabel => $catProds): ?>
+                                            <optgroup label="<?= htmlspecialchars($catLabel) ?>">
+                                                <?php foreach ($catProds as $p): ?>
+                                                    <option value="<?= $p['product_id'] ?>"
+                                                            data-rate="<?= (float)$p['rate'] ?>"
+                                                            data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
+                                                            data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
+                                                            data-stock="<?= (float)$p['stock'] ?>"
+                                                            data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
+                                                            data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
+                                                            data-category="<?= htmlspecialchars($p['category_name'] ?? '') ?>"
+                                                            data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
+                                                        <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </optgroup>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
@@ -404,6 +424,7 @@ if ($products_res) {
 
                             <!-- Row 1 Meta: Chips, Badges & Allocator Button -->
                             <div class="meta-row d-flex flex-wrap align-items-center gap-2 mb-3">
+                                <select name="length_label[]" class="form-select form-select-sm length_select" style="display:none; max-width: 240px; font-size: 12px; font-weight: 600; border-color: #93c5fd; background-color: #eff6ff; color: #1e40af;"></select>
                                 <span class="stock-chip stock-chip-display"><i class="fas fa-boxes"></i> Stock: -</span>
                                 <span class="location-chip" style="font-size: 11px; color:#475569;"><i class="fas fa-map-marker-alt"></i> Yard: -</span>
                                 <input type="hidden" class="stock_display">
@@ -430,6 +451,9 @@ if ($products_res) {
                                     <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Subtotal (₹)</label>
                                     <input type="text" name="subtotal[]" class="form-control subtotal" readonly style="font-size: 14px; font-weight: 800; color: #1E5AA8; background: #f8fafc; height: 38px;">
                                 </div>
+                            </div>
+                            <div class="mt-2">
+                                <input type="text" name="item_description[]" class="form-control form-control-sm item_description" placeholder="Optional product description / cutting / finish notes..." style="font-size: 12px; background: #f8fafc;">
                             </div>
                         </div>
                     </div>
@@ -493,6 +517,11 @@ if ($products_res) {
                                 </div>
                             </div>
                             <strong style="color: #16845b;">+ ₹ <span id="transportAmt">0.00</span></strong>
+                        </div>
+
+                        <div class="summary-line" style="font-size: 12.5px; color: #475569;">
+                            <span>Transport GST (18%)</span>
+                            <strong style="color: #16845b;">+ ₹ <span id="transportGstAmt">0.00</span></strong>
                         </div>
 
                         <!-- Discount Adjustment Row -->
@@ -699,49 +728,29 @@ $(document).ready(function() {
     }
 });
 
-// Product selection logic
-$(document).on('change', '.product_select', function () {
-    const row = $(this).closest('.product_row');
-    const selectedOption = $(this).find('option:selected');
-    const productId = $(this).val();
+const productLengthStockMap = <?= json_encode($lengthStockMap, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
-    if (!productId) {
-        row.find('.base_price, .calc_mode, .stock_display, .final_price, .subtotal').val('');
-        row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
-        row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
-        row.data('stock', 0);
-        return;
-    }
+function isLengthClassifiedCat(cat) {
+    const n = String(cat || '').trim().toLowerCase();
+    return n === 'angle i beam flat & s/r bars' || n === 'a.i.f.b' || (n.includes('angle') && n.includes('beam') && n.includes('flat'));
+}
 
-    const rate = parseFloat(selectedOption.data('rate')) || 0;
-    const mode = selectedOption.data('mode') || 'per_piece';
-    const weight = parseFloat(String(selectedOption.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
-    const stock = parseFloat(selectedOption.data('stock')) || 0;
-    const loc = selectedOption.data('loc') || 'Unassigned';
-
-    const modeLabels = {
-        'weight_x_cost': 'Weight × Rate',
-        'per_piece': 'Per Piece',
-        'per_bundle': 'Per Bundle',
-        'per_meter': 'Per Meter',
-        'per_foot': 'Per Foot'
-    };
-    const modeText = modeLabels[mode] || mode;
+function applySelectedLengthToRow(row, lengthObj, fallbackRate, fallbackWeight, fallbackStock, loc) {
+    const rate = (lengthObj && parseFloat(lengthObj.rate) > 0) ? parseFloat(lengthObj.rate) : fallbackRate;
+    const weight = (lengthObj && parseFloat(lengthObj.weight_per_piece) > 0) ? parseFloat(lengthObj.weight_per_piece) : fallbackWeight;
+    const stock = lengthObj ? (parseFloat(lengthObj.quantity) || 0) : fallbackStock;
 
     row.find('.base_price').val(rate.toFixed(2));
-    row.find('.calc_mode').val(modeText);
     row.find('.stock_display').val(stock);
     row.data('stock', stock);
-    row.data('mode', mode);
     row.data('weight', weight);
 
-    // Update Stock & Yard Chips
     const stockChip = row.find('.stock-chip-display');
-    stockChip.html('<i class="fas fa-boxes"></i> In Stock: ' + stock);
+    const lenPrefix = lengthObj ? (lengthObj.length_label + ' Stock: ') : 'In Stock: ';
     if (stock <= 0) {
-        stockChip.addClass('low').html('<i class="fas fa-exclamation-triangle"></i> Out of Stock');
+        stockChip.addClass('low').html('<i class="fas fa-exclamation-triangle"></i> ' + (lengthObj ? lengthObj.length_label + ': ' : '') + 'Out of Stock');
     } else {
-        stockChip.removeClass('low');
+        stockChip.removeClass('low').html('<i class="fas fa-boxes"></i> ' + lenPrefix + stock);
     }
 
     let yardText = '<i class="fas fa-map-marker-alt"></i> Yard: ' + loc;
@@ -752,8 +761,80 @@ $(document).on('change', '.product_select', function () {
 
     const adj = parseFloat(row.find('.adjustment').val()) || 0;
     row.find('.final_price').val((rate + adj).toFixed(2));
-
     recalcRow(row);
+}
+
+// Product selection logic
+$(document).on('change', '.product_select', function () {
+    const row = $(this).closest('.product_row');
+    const selectedOption = $(this).find('option:selected');
+    const productId = $(this).val();
+    const lenSelect = row.find('.length_select');
+
+    if (!productId) {
+        row.find('.base_price, .calc_mode, .stock_display, .final_price, .subtotal').val('');
+        row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
+        row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
+        lenSelect.hide().empty();
+        row.data('stock', 0);
+        return;
+    }
+
+    const rate = parseFloat(selectedOption.data('rate')) || 0;
+    const mode = selectedOption.data('mode') || 'per_piece';
+    const weight = parseFloat(String(selectedOption.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
+    const stock = parseFloat(selectedOption.data('stock')) || 0;
+    const loc = selectedOption.data('loc') || 'Unassigned';
+    const cat = selectedOption.data('category') || '';
+
+    const modeLabels = {
+        'weight_x_cost': 'Weight × Rate',
+        'per_piece': 'Per Piece',
+        'per_bundle': 'Per Bundle',
+        'per_meter': 'Per Meter',
+        'per_foot': 'Per Foot'
+    };
+    const modeText = modeLabels[mode] || mode;
+
+    row.find('.calc_mode').val(modeText);
+    row.data('mode', mode);
+    row.data('fallbackRate', rate);
+    row.data('fallbackWeight', weight);
+    row.data('fallbackStock', stock);
+    row.data('loc', loc);
+
+    const lengths = productLengthStockMap[productId] || [];
+    if (isLengthClassifiedCat(cat) && lengths.length > 0) {
+        lenSelect.empty();
+        lengths.forEach((l, idx) => {
+            const wtTxt = l.weight_per_piece > 0 ? ` | ${l.weight_per_piece} kg` : '';
+            const opt = $('<option></option>')
+                .val(l.length_label)
+                .text(`${l.length_label} (Stock: ${l.quantity}${wtTxt})`)
+                .data('lengthObj', l);
+            if (idx === 0) opt.prop('selected', true);
+            lenSelect.append(opt);
+        });
+        lenSelect.show();
+        applySelectedLengthToRow(row, lengths[0], rate, weight, stock, loc);
+    } else {
+        lenSelect.hide().empty();
+        applySelectedLengthToRow(row, null, rate, weight, stock, loc);
+    }
+});
+
+$(document).on('change', '.length_select', function () {
+    const row = $(this).closest('.product_row');
+    const opt = $(this).find('option:selected');
+    const lengthObj = opt.data('lengthObj') || null;
+    applySelectedLengthToRow(
+        row,
+        lengthObj,
+        parseFloat(row.data('fallbackRate')) || 0,
+        parseFloat(row.data('fallbackWeight')) || 0,
+        parseFloat(row.data('fallbackStock')) || 0,
+        row.data('loc') || 'Unassigned'
+    );
 });
 
 // Adjustment input handler
@@ -802,13 +883,15 @@ function recalcAll() {
     });
 
     const transportAmt = parseFloat($('#transport_charges').val()) || 0;
+    const transportGst = Math.round(transportAmt * 0.18 * 100) / 100;
     const discountPercent = parseFloat($('#discount').val()) || 0;
 
     const discountAmt = subtotalSum * (discountPercent / 100);
-    const grandTotal = subtotalSum + transportAmt - discountAmt;
+    const grandTotal = subtotalSum + transportAmt + transportGst - discountAmt;
 
     $('#itemsSubtotal').text(subtotalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#transportAmt').text(transportAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    $('#transportGstAmt').text(transportGst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#discountAmt').text(discountAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#grandTotalAmt').text(grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     $('#grand_total_input').val(grandTotal.toFixed(2));
@@ -826,6 +909,7 @@ $('#add_product').click(function () {
     row.find('.bundle_allocation_input').remove();
     row.find('.select2-container').remove();
     row.find('select.product_select').removeClass('select2-hidden-accessible').val('').show();
+    row.find('.length_select').hide().empty();
     row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
     row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
     row.find('.stock-warning').hide();

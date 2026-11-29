@@ -52,12 +52,14 @@
                                     <span class="badge bg-warning text-dark" style="font-size: 11px;" id="bmOpenPiecesCount">0 Open</span>
                                 </div>
                                 <div class="d-flex align-items-baseline gap-2">
-                                    <h3 style="font-size: 26px; font-weight: 800; color: #ea580c; margin: 0;" id="bmTotalOpenMeters">0</h3>
-                                    <span style="font-size: 13px; color: #4b5563;">meters available</span>
+                                    <h3 style="font-size: 26px; font-weight: 800; color: #ea580c; margin: 0;" id="bmOpenBundleCountBig">0</h3>
+                                    <span style="font-size: 13px; color: #4b5563;">open bundle(s) in yard</span>
                                 </div>
-                                <div class="mt-2 text-muted" style="font-size: 12px;">
-                                    Across <strong class="text-dark" id="bmOpenPiecesLabel">0 open pieces</strong> 
-                                    &middot; Rate: <strong class="text-dark" id="bmMeterRate">₹ 0 / m</strong>
+                                <div class="mt-2 d-flex flex-wrap gap-1 align-items-center" id="bmOpenBundlesSummaryPills" style="font-size: 11.5px;">
+                                    <span class="text-muted">None</span>
+                                </div>
+                                <div class="mt-1 text-muted" style="font-size: 11.5px;">
+                                    Rate: <strong class="text-dark" id="bmMeterRate">₹ 0 / m</strong>
                                 </div>
                             </div>
                         </div>
@@ -66,8 +68,11 @@
                     <!-- 2. Existing Open Bundles Detail List -->
                     <div class="card mb-4" style="border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
                         <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
-                            <strong style="font-size: 13px; color: #1e293b;"><i class="fas fa-list-ul me-1 text-primary"></i> Open Bundle Inventory (Available for Use First)</strong>
-                            <span class="text-muted" style="font-size: 11px;">Select pieces to prioritize consuming</span>
+                            <strong style="font-size: 13px; color: #1e293b;"><i class="fas fa-list-ul me-1 text-primary"></i> Open Bundles List (Select Which Bundle to Cut)</strong>
+                            <div class="d-flex align-items-center gap-2">
+                                <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size: 11px;" onclick="$('.bm-piece-check').prop('checked', true); recalcBundleAllocation();">Select All</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 11px;" onclick="$('.bm-piece-check').prop('checked', false); recalcBundleAllocation();">Clear</button>
+                            </div>
                         </div>
                         <div class="table-responsive" style="max-height: 160px;">
                             <table class="table table-sm table-hover mb-0" style="font-size: 12px;">
@@ -78,12 +83,24 @@
                                         <th>Remaining Meters</th>
                                         <th>Yard Location</th>
                                         <th>Original Bundle</th>
+                                        <th>Cut Preview</th>
                                     </tr>
                                 </thead>
                                 <tbody id="bmOpenPiecesTableBody">
                                     <!-- Dynamic Rows -->
                                 </tbody>
                             </table>
+                        </div>
+                    </div>
+
+                    <!-- Explicit Option: Open New Sealed Bundle -->
+                    <div id="bmOpenFreshBox" class="card mb-3" style="border: 1px solid #bbf7d0; border-radius: 10px; background: #f0fdf4;">
+                        <div class="card-body py-2 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <label class="form-check-label d-flex align-items-center gap-2 mb-0" style="cursor:pointer; font-size: 13px; font-weight: 600; color: #166534;">
+                                <input type="checkbox" class="form-check-input mt-0" id="bmAllowFreshCheck" onchange="recalcBundleAllocation()">
+                                <span><i class="fas fa-box-open me-1"></i> Open New Sealed Bundle (<span id="bmFreshStdLabel">15m</span> each &middot; <span id="bmFreshAvailLabel">0</span> in stock)</span>
+                            </label>
+                            <span class="badge bg-secondary" id="bmFreshStatusBadge" style="font-size: 11px;">Not Opening Sealed</span>
                         </div>
                     </div>
 
@@ -134,6 +151,9 @@
                             <span class="text-muted">Total Calculated Amount:</span>
                             <span style="font-size: 18px; font-weight: 800; color: #0f766e;">₹ <span id="bmCalculatedTotal">0.00</span></span>
                         </div>
+
+                        <!-- Validation / Shortage Warning -->
+                        <div id="bmValidationAlert" class="alert alert-danger py-2 px-3 mt-3 mb-0" style="display:none; font-size: 12px; font-weight: 600;"></div>
                     </div>
 
                 </div>
@@ -272,13 +292,25 @@ $(document).on('click', '.bundle-alloc-btn', function(e) {
         $('#bmSealedBundles').text(res.sealed_bundles);
         $('#bmSealedMeters').text(res.sealed_meters.toLocaleString('en-IN') + ' m');
         $('#bmBundleRate').text('₹ ' + res.bundle_rate.toLocaleString('en-IN'));
+        $('#bmFreshStdLabel').text(res.std_length + 'm');
+        $('#bmFreshAvailLabel').text(res.sealed_bundles);
+        $('#bmAllowFreshCheck').prop('checked', false);
 
-        $('#bmTotalOpenMeters').text(res.total_open_meters);
+        $('#bmOpenBundleCountBig').text(res.total_open_pieces);
         $('#bmOpenPiecesCount').text(res.total_open_pieces + ' Open');
-        $('#bmOpenPiecesLabel').text(res.total_open_pieces + ' open piece' + (res.total_open_pieces === 1 ? '' : 's'));
         $('#bmMeterRate').text('₹ ' + res.meter_rate.toLocaleString('en-IN') + ' / m');
 
-        // Populate Open Pieces Table
+        const pillsBox = $('#bmOpenBundlesSummaryPills');
+        pillsBox.empty();
+        if (res.open_pieces && res.open_pieces.length > 0) {
+            res.open_pieces.forEach(function(p) {
+                pillsBox.append(`<span class="badge bg-warning text-dark" style="font-size:11px;">${p.label || ('#' + p.id)}: ${p.remaining_length}m left</span>`);
+            });
+        } else {
+            pillsBox.html('<span class="text-muted">No open bundles</span>');
+        }
+
+        // Populate Open Pieces Table (UNCHECKED by default so staff pick which bundle to use)
         const tbody = $('#bmOpenPiecesTableBody');
         tbody.empty();
 
@@ -287,23 +319,24 @@ $(document).on('click', '.bundle-alloc-btn', function(e) {
                 const tr = `
                     <tr>
                         <td style="text-align: center;">
-                            <input type="checkbox" class="bm-piece-check" data-id="${p.id}" data-meters="${p.remaining_length}" checked>
+                            <input type="checkbox" class="bm-piece-check" data-id="${p.id}" data-unit-key="${p.unit_key || p.id}" data-meters="${p.remaining_length}">
                         </td>
-                        <td><strong>#${p.id}</strong></td>
-                        <td><span class="badge bg-warning text-dark font-weight-bold" style="font-size: 11px;">${p.remaining_length} m</span></td>
+                        <td><strong>${p.label || ('#' + p.id)}</strong></td>
+                        <td><span class="badge bg-warning text-dark font-weight-bold" style="font-size: 11px;">${p.remaining_length} m left</span></td>
                         <td><i class="fas fa-map-marker-alt text-muted me-1"></i> ${p.location_code || 'Yard / Unassigned'}</td>
                         <td class="text-muted">${p.original_length}m standard</td>
+                        <td class="bm-cut-preview text-muted" style="font-size:11px;">Not selected</td>
                     </tr>
                 `;
                 tbody.append(tr);
             });
         } else {
-            tbody.html('<tr><td colspan="5" class="text-center text-muted py-2">No open bundles in yard. All stock is currently sealed.</td></tr>');
+            tbody.html('<tr><td colspan="6" class="text-center text-muted py-2">No open bundles in yard. Enable "Open New Sealed Bundle" below to cut from a fresh bundle.</td></tr>');
         }
 
-        // Pre-fill required qty from current row
-        let curQty = parseFloat(currentActiveRow.find('.qty').val()) || res.std_length;
-        $('#bmInputQty').val(curQty);
+        // Pre-fill required qty ONLY if the row already has a non-zero qty; otherwise leave blank for user
+        let curQty = parseFloat(currentActiveRow.find('.qty').val()) || 0;
+        $('#bmInputQty').val(curQty > 0 ? curQty : '');
 
         recalcBundleAllocation();
     }).fail(function() {
@@ -322,7 +355,7 @@ function recalcBundleAllocation() {
 
     if (mode === 'bundle') {
         $('#bmInputUnit').text('bundles');
-        // Selling full sealed bundles
+        $('#bmOpenFreshBox').hide();
         const totalMeters = requestedVal * stdLen;
         const totalAmt = requestedVal * currentBundleData.bundle_rate;
 
@@ -330,22 +363,54 @@ function recalcBundleAllocation() {
         $('#bmAllocFromFresh').text(requestedVal + ' full bundle(s) (' + totalMeters + ' m)');
         $('#bmAllocRemainder').text('0.0 m');
         $('#bmCalculatedTotal').text(totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+        if (requestedVal <= 0) {
+            $('#bmValidationAlert').hide();
+            $('#bmApplyBtn').prop('disabled', true);
+        } else if (requestedVal > currentBundleData.sealed_bundles) {
+            $('#bmValidationAlert').text(`Only ${currentBundleData.sealed_bundles} sealed bundle(s) available in stock.`).show();
+            $('#bmApplyBtn').prop('disabled', true);
+        } else {
+            $('#bmValidationAlert').hide();
+            $('#bmApplyBtn').prop('disabled', false);
+        }
+
+        window._lastBundleAlloc = {
+            applied: true,
+            mode: mode,
+            requested_meters: totalMeters,
+            requested_bundles: requestedVal,
+            used_pieces: [],
+            fresh_bundles_opened: requestedVal,
+            meters_taken_from_fresh: totalMeters,
+            new_remainder_meters: 0,
+            std_length: stdLen,
+            bundle_product_id: currentBundleData.bundle_product ? currentBundleData.bundle_product.id : currentBundleData.current_product.id,
+            meter_product_id: currentBundleData.meter_product ? currentBundleData.meter_product.id : currentBundleData.current_product.id,
+            rate: currentBundleData.bundle_rate,
+            subtotal: totalAmt
+        };
         return;
     }
 
     // Selling in meters
     $('#bmInputUnit').text('meters');
+    $('#bmOpenFreshBox').show();
     const requestedMeters = requestedVal;
+    const allowFresh = $('#bmAllowFreshCheck').is(':checked');
+
+    // Reset all cut previews first
+    $('#bmOpenPiecesTableBody tr').each(function() {
+        $(this).find('.bm-cut-preview').html('<span class="text-muted">Not selected</span>');
+    });
 
     // 1. Sum selected open pieces
-    let selectedOpenMeters = 0;
     let usedOpenPieces = [];
-
     $('.bm-piece-check:checked').each(function() {
-        const id = $(this).data('id');
-        const m = parseFloat($(this).data('meters')) || 0;
-        selectedOpenMeters += m;
-        usedOpenPieces.push({ id: id, remaining: m });
+        const $cb = $(this);
+        const id = $cb.data('id');
+        const m = parseFloat($cb.data('meters')) || 0;
+        usedOpenPieces.push({ id: id, remaining: m, rowEl: $cb.closest('tr') });
     });
 
     let takenFromOpen = 0;
@@ -353,28 +418,66 @@ function recalcBundleAllocation() {
     let pieceBreakdown = [];
 
     for (let p of usedOpenPieces) {
-        if (remainingNeeded <= 0) break;
+        if (remainingNeeded <= 0) {
+            p.rowEl.find('.bm-cut-preview').html('<span class="text-muted">0.0m used</span>');
+            continue;
+        }
         if (p.remaining <= remainingNeeded) {
             takenFromOpen += p.remaining;
             remainingNeeded -= p.remaining;
             pieceBreakdown.push({ id: p.id, meters_used: p.remaining, remaining_length: p.remaining });
+            p.rowEl.find('.bm-cut-preview').html(`<span class="badge bg-success">Cut ${p.remaining.toFixed(1)}m → 0m left</span>`);
         } else {
-            takenFromOpen += remainingNeeded;
-            pieceBreakdown.push({ id: p.id, meters_used: remainingNeeded, remaining_length: p.remaining });
+            const usedNow = remainingNeeded;
+            const leftNow = p.remaining - usedNow;
+            takenFromOpen += usedNow;
+            pieceBreakdown.push({ id: p.id, meters_used: usedNow, remaining_length: p.remaining });
+            p.rowEl.find('.bm-cut-preview').html(`<span class="badge bg-primary">Cut ${usedNow.toFixed(1)}m → ${leftNow.toFixed(1)}m left</span>`);
             remainingNeeded = 0;
         }
     }
 
-    // 2. Fulfill rest from fresh sealed bundles
+    // 2. Fulfill rest from fresh sealed bundles ONLY if enabled
     let freshBundlesOpened = 0;
     let takenFromFresh = 0;
     let remainderInYard = 0;
+    let validationMsg = '';
 
-    if (remainingNeeded > 0) {
-        freshBundlesOpened = Math.ceil(remainingNeeded / stdLen);
-        const totalFreshMetersOpened = freshBundlesOpened * stdLen;
-        takenFromFresh = remainingNeeded;
-        remainderInYard = totalFreshMetersOpened - takenFromFresh;
+    if (requestedMeters <= 0) {
+        validationMsg = '';
+        $('#bmApplyBtn').prop('disabled', true);
+    } else if (remainingNeeded > 0.001) {
+        if (!allowFresh) {
+            validationMsg = `Short by ${remainingNeeded.toFixed(1)} m! Reduce Customer Needs, select another open bundle, or check "Open New Sealed Bundle" above.`;
+            $('#bmApplyBtn').prop('disabled', true);
+        } else {
+            freshBundlesOpened = Math.ceil(remainingNeeded / stdLen);
+            if (freshBundlesOpened > currentBundleData.sealed_bundles) {
+                validationMsg = `Need ${freshBundlesOpened} sealed bundle(s), but only ${currentBundleData.sealed_bundles} available in stock.`;
+                $('#bmApplyBtn').prop('disabled', true);
+            } else {
+                const totalFreshMetersOpened = freshBundlesOpened * stdLen;
+                takenFromFresh = remainingNeeded;
+                remainderInYard = totalFreshMetersOpened - takenFromFresh;
+                $('#bmApplyBtn').prop('disabled', false);
+            }
+        }
+    } else {
+        $('#bmApplyBtn').prop('disabled', false);
+    }
+
+    if (validationMsg) {
+        $('#bmValidationAlert').text(validationMsg).show();
+    } else {
+        $('#bmValidationAlert').hide();
+    }
+
+    if (freshBundlesOpened > 0) {
+        $('#bmFreshStatusBadge').attr('class', 'badge bg-primary').text(`Opening ${freshBundlesOpened} Sealed (${takenFromFresh.toFixed(1)}m cut)`);
+    } else if (allowFresh) {
+        $('#bmFreshStatusBadge').attr('class', 'badge bg-success').text('Ready if needed');
+    } else {
+        $('#bmFreshStatusBadge').attr('class', 'badge bg-secondary').text('Not Opening Sealed');
     }
 
     const totalAmt = requestedMeters * currentBundleData.meter_rate;
@@ -405,7 +508,14 @@ function recalcBundleAllocation() {
 // Watch inputs
 $(document).on('input', '#bmInputQty', recalcBundleAllocation);
 $(document).on('change', 'input[name="bmModeRadio"]', recalcBundleAllocation);
-$(document).on('change', '.bm-piece-check', recalcBundleAllocation);
+$(document).on('change', '.bm-piece-check', function() {
+    // If Customer Needs is currently empty, auto-fill with the checked bundle's remaining meters
+    const curInput = parseFloat($('#bmInputQty').val()) || 0;
+    if ($(this).is(':checked') && curInput <= 0) {
+        $('#bmInputQty').val($(this).data('meters'));
+    }
+    recalcBundleAllocation();
+});
 
 // Apply button clicked
 $('#bmApplyBtn').click(function() {

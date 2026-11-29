@@ -57,11 +57,28 @@ if ($isUnlocked) {
         }
     }
 
+    // Fetch warehouse locations & grids for editable review modal
+    $warehouseLocations = [];
+    $wlRes = $conn->query("SELECT location_code, row_name FROM warehouse_locations ORDER BY location_code ASC");
+    if ($wlRes) {
+        while ($wl = $wlRes->fetch_assoc()) {
+            $warehouseLocations[] = $wl;
+        }
+    }
+
+    $warehouseGridsMap = [];
+    $wgRes = $conn->query("SELECT location_code, grid_code, capacity, used_units FROM warehouse_grids ORDER BY location_code ASC, id ASC");
+    if ($wgRes) {
+        while ($wg = $wgRes->fetch_assoc()) {
+            $warehouseGridsMap[strtoupper($wg['location_code'])][] = $wg;
+        }
+    }
+
     // Helper: fetch items for any invoice
     function getInvoiceItems($conn, $invId) {
         $invId = (int)$invId;
         $items = [];
-        $res = $conn->query("SELECT it.*, p.product_name, c.category_name AS category, s.subcategory_name AS subcategory 
+        $res = $conn->query("SELECT it.*, p.product_name, p.calculation_mode, c.category_name AS category, s.subcategory_name AS subcategory 
                              FROM purchase_items it 
                              LEFT JOIN products p ON p.product_id = it.product_id 
                              LEFT JOIN categories c ON c.category_id = p.category_id
@@ -577,15 +594,6 @@ if ($isUnlocked) {
                         </div>
                     </div>
                     <div class="metric-card">
-                        <div class="metric-icon-wrap" style="background: #e0f2fe; color: #0284c7;">
-                            <i class="fas fa-rupee-sign"></i>
-                        </div>
-                        <div>
-                            <div class="metric-val">₹<?= number_format($totalPendingAmount, 2) ?></div>
-                            <div class="metric-lbl">Total Pending Value</div>
-                        </div>
-                    </div>
-                    <div class="metric-card">
                         <div class="metric-icon-wrap" style="background: #d1fae5; color: #059669;">
                             <i class="fas fa-check-circle"></i>
                         </div>
@@ -656,8 +664,8 @@ if ($isUnlocked) {
                                     <button type="button" class="btn-expand" onclick="toggleDetails(<?= $invId ?>)">
                                         <i class="fas fa-list-ul"></i> View Products
                                     </button>
-                                    <button type="button" class="btn-approve" onclick="approveInvoice(<?= $invId ?>, '<?= $invNum ?>')">
-                                        <i class="fas fa-check"></i> Approve & Commit
+                                    <button type="button" class="btn-approve" onclick="openApprovalReviewModal(<?= $invId ?>)">
+                                        <i class="fas fa-edit"></i> Approve & Commit
                                     </button>
                                     <button type="button" class="btn-reject" onclick="rejectInvoice(<?= $invId ?>, '<?= $invNum ?>')">
                                         <i class="fas fa-times"></i> Reject
@@ -691,6 +699,7 @@ if ($isUnlocked) {
                                         foreach ($items as $it): 
                                             $info = !empty($it['additional_info']) ? json_decode($it['additional_info'], true) : [];
                                             $loc = is_array($info) ? ($info['storage_location'] ?? 'UNASSIGNED') : 'UNASSIGNED';
+                                            $grid = is_array($info) ? ($info['storage_grid'] ?? '') : '';
                                             $cost = (float)($it['total'] ?: $it['amount'] ?: 0);
                                         ?>
                                         <tr>
@@ -702,7 +711,7 @@ if ($isUnlocked) {
                                             <td><strong>₹<?= number_format($cost, 2) ?></strong></td>
                                             <td>
                                                 <span class="badge" style="background:#e0f2fe; color:#0369a1; font-weight:600; font-size:12px;">
-                                                    <i class="fas fa-map-marker-alt me-1"></i> <?= htmlspecialchars($loc) ?>
+                                                    <i class="fas fa-map-marker-alt me-1"></i> <?= htmlspecialchars($loc) ?><?= $grid ? ' &middot; ' . htmlspecialchars($grid) : '' ?>
                                                 </span>
                                             </td>
                                         </tr>
@@ -804,6 +813,98 @@ if ($isUnlocked) {
     </div>
 </div>
 
+<!-- ============================================== -->
+<!-- EDITABLE PURCHASE APPROVAL REVIEW MODAL        -->
+<!-- ============================================== -->
+<div class="modal fade" id="approvalReviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="border-radius: 14px; border: none; overflow: hidden; box-shadow: 0 20px 45px rgba(15,23,42,0.2);">
+            <div class="modal-header" style="background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%); color: #fff; padding: 18px 24px;">
+                <div>
+                    <h5 class="modal-title" style="font-weight: 700; font-size: 18px; margin: 0;">
+                        <i class="fas fa-clipboard-check me-2"></i> Review & Edit Purchase Invoice Before Commit
+                    </h5>
+                    <small style="opacity: 0.9;">Verify or edit unit price, weight, quantity, and location. Saving commits stock & applies unified pricing.</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" style="padding: 24px; background: #f8fafc;">
+                <input type="hidden" id="reviewInvoiceId">
+
+                <!-- Invoice Header Details -->
+                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin-bottom: 18px;">
+                    <h6 style="font-weight: 700; color: #1E5AA8; margin-bottom: 14px; font-size: 14px;">
+                        <i class="fas fa-file-invoice me-1"></i> Invoice & Supplier Details
+                    </h6>
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold" style="font-size: 12px;">Supplier Name</label>
+                            <input type="text" id="reviewSupplier" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold" style="font-size: 12px;">Invoice Number</label>
+                            <input type="text" id="reviewInvNum" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold" style="font-size: 12px;">Invoice Date</label>
+                            <input type="date" id="reviewInvDate" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold" style="font-size: 12px;">Delivery Notes</label>
+                            <input type="text" id="reviewDelivery" class="form-control form-control-sm" placeholder="Optional delivery details">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Editable Line Items Table -->
+                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px;">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h6 style="font-weight: 700; color: #1E5AA8; margin: 0; font-size: 14px;">
+                            <i class="fas fa-boxes me-1"></i> Invoice Line Items (Editable)
+                        </h6>
+                        <span class="badge" style="background: #fef3c7; color: #92400e; font-size: 12px; padding: 6px 10px;">
+                            <i class="fas fa-info-circle me-1"></i> Unified Pricing: Edited Unit Price updates all stock of that product
+                        </span>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-bordered align-middle mb-0" style="font-size: 13px;">
+                            <thead style="background: #f1f5f9;">
+                                <tr>
+                                    <th style="width: 40px;">#</th>
+                                    <th>Product & Category</th>
+                                    <th style="width: 110px;">Qty</th>
+                                    <th style="width: 130px;">Total Weight (kg)</th>
+                                    <th style="width: 140px;">Unit Price (₹)</th>
+                                    <th style="width: 130px;">Line Total (₹)</th>
+                                    <th style="width: 160px;">Location</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reviewItemsBody"></tbody>
+                            <tfoot>
+                                <tr style="background: #eff6ff; font-weight: 700;">
+                                    <td colspan="2" class="text-end">Calculated Totals:</td>
+                                    <td id="reviewTotalQty">0</td>
+                                    <td id="reviewTotalWeight">0.00 kg</td>
+                                    <td>—</td>
+                                    <td id="reviewGrandTotal" style="font-size: 16px; color: #1E5AA8;">₹0.00</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="background: #ffffff; border-top: 1px solid #e2e8f0; padding: 14px 24px;">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal" style="font-weight: 600;">Cancel</button>
+                <button type="button" class="btn btn-success" id="confirmCommitBtn" onclick="submitApprovedReview()" style="font-weight: 700; padding: 10px 22px;">
+                    <i class="fas fa-check-double me-1"></i> Confirm & Commit to Stock
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
 
 <script>
@@ -900,15 +1001,231 @@ function toggleDetails(invId) {
     }
 }
 
-function approveInvoice(invId, invNum) {
-    if (!confirm(`Are you sure you want to approve Invoice #${invNum}?\n\nThis will permanently commit the items into inventory and update warehouse stock locations.`)) {
+<?php
+// Serialize pending invoices for editable review modal
+$jsPendingMap = [];
+if ($isUnlocked && !empty($pendingInvoices)) {
+    foreach ($pendingInvoices as $pInv) {
+        $pId = (int)$pInv['id'];
+        $pItems = getInvoiceItems($conn, $pId);
+        $formattedItems = [];
+        foreach ($pItems as $pit) {
+            $pInfo = !empty($pit['additional_info']) ? json_decode($pit['additional_info'], true) : [];
+            $pLoc = is_array($pInfo) ? ($pInfo['storage_location'] ?? 'UNASSIGNED') : 'UNASSIGNED';
+            $pGrid = is_array($pInfo) ? ($pInfo['storage_grid'] ?? '') : '';
+            $pLength = is_array($pInfo) ? ($pInfo['length_label'] ?? '') : '';
+            $formattedItems[] = [
+                'item_id' => (int)$pit['id'],
+                'product_id' => (int)$pit['product_id'],
+                'product_name' => $pit['product_name'] ?: ('Product #' . $pit['product_id']),
+                'category' => $pit['category'] ?: 'General',
+                'calculation_mode' => $pit['calculation_mode'] ?? $pit['mode'] ?? 'per_piece',
+                'length_label' => $pLength,
+                'quantity' => (float)$pit['quantity'],
+                'weight' => (float)($pit['weight'] ?? 0),
+                'rate' => (float)$pit['rate'],
+                'total' => (float)($pit['total'] ?: $pit['amount'] ?: 0),
+                'location' => $pLoc,
+                'grid' => $pGrid
+            ];
+        }
+        $jsPendingMap[$pId] = [
+            'id' => $pId,
+            'supplier_name' => $pInv['supplier_name'] ?: $pInv['party_name'] ?: '',
+            'invoice_number' => $pInv['invoice_number'] ?: $pInv['invoice_no'] ?: ('INV-' . $pId),
+            'invoice_date' => $pInv['invoice_date'] ?: date('Y-m-d'),
+            'delivery_details' => $pInv['delivery_details'] ?: '',
+            'items' => $formattedItems
+        ];
+    }
+}
+?>
+const pendingInvoicesMap = <?= json_encode($jsPendingMap, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const warehouseLocationsList = <?= json_encode($warehouseLocations ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const warehouseGridsMap = <?= json_encode($warehouseGridsMap ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+function buildGridOptionsHtml(locCode, selectedGrid) {
+    const lc = (locCode || '').toUpperCase();
+    if (!lc || lc === 'UNASSIGNED') {
+        return '<option value="">—</option>';
+    }
+    const grids = warehouseGridsMap[lc] || [];
+    if (grids.length === 0) {
+        const defG = lc + '-G1';
+        return `<option value="${defG}" selected>${defG}</option>`;
+    }
+    return grids.map(g => {
+        const sel = (selectedGrid && g.grid_code.toUpperCase() === selectedGrid.toUpperCase()) ? 'selected' : '';
+        return `<option value="${escHtml(g.grid_code)}" ${sel}>${escHtml(g.grid_code)} (${g.used_units}/${g.capacity})</option>`;
+    }).join('');
+}
+
+function onReviewLocationChange(selectEl) {
+    const tr = selectEl.closest('tr');
+    const gridSel = tr.querySelector('.rev-grid');
+    if (gridSel) {
+        gridSel.innerHTML = buildGridOptionsHtml(selectEl.value, '');
+    }
+}
+
+function isLengthClassifiedCat(cat) {
+    const n = String(cat || '').trim().toLowerCase();
+    return n === 'angle i beam flat & s/r bars' || n === 'a.i.f.b' || (n.includes('angle') && n.includes('beam') && n.includes('flat'));
+}
+
+function buildLengthSelectHtml(cat, currentLen) {
+    if (!isLengthClassifiedCat(cat)) return '';
+    const std = ['18 ft', '19 ft', '20 ft', '21 ft', '22 ft'];
+    const cur = String(currentLen || '').trim();
+    const opts = std.map(l => `<option value="${l}" ${cur.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`).join('');
+    const extraOpt = (cur && !std.some(s => s.toLowerCase() === cur.toLowerCase())) ? `<option value="${escHtml(cur)}" selected>${escHtml(cur)}</option>` : '';
+    return `<div class="mt-1"><select class="form-select form-select-sm rev-length" style="max-width:130px; font-size:11px;"><option value="">Select length…</option>${opts}${extraOpt}</select></div>`;
+}
+
+function escHtml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function openApprovalReviewModal(invId) {
+    const inv = pendingInvoicesMap[invId];
+    if (!inv) {
+        alert('Invoice details not found.');
         return;
     }
 
-    const card = document.getElementById('invoiceCard-' + invId);
+    document.getElementById('reviewInvoiceId').value = inv.id;
+    document.getElementById('reviewSupplier').value = inv.supplier_name || '';
+    document.getElementById('reviewInvNum').value = inv.invoice_number || '';
+    document.getElementById('reviewInvDate').value = inv.invoice_date || '';
+    document.getElementById('reviewDelivery').value = inv.delivery_details || '';
+
+    const tbody = document.getElementById('reviewItemsBody');
+    tbody.innerHTML = inv.items.map((it, idx) => {
+        const locOptions = warehouseLocationsList.map(wl => {
+            const sel = (wl.location_code === it.location) ? 'selected' : '';
+            return `<option value="${escHtml(wl.location_code)}" ${sel}>${escHtml(wl.location_code)}${wl.row_name ? ' - ' + escHtml(wl.row_name) : ''}</option>`;
+        }).join('');
+        const unassignedOpt = `<option value="UNASSIGNED" ${(!it.location || it.location === 'UNASSIGNED') ? 'selected' : ''}>UNASSIGNED</option>`;
+
+        return `
+            <tr data-item-id="${it.item_id}" data-mode="${escHtml(it.calculation_mode)}">
+                <td>${idx + 1}</td>
+                <td>
+                    <strong>${escHtml(it.product_name)}</strong>
+                    <div class="text-muted" style="font-size:11px;">${escHtml(it.category)} &middot; Mode: ${escHtml(it.calculation_mode)}</div>
+                    ${buildLengthSelectHtml(it.category, it.length_label)}
+                </td>
+                <td>
+                    <input type="number" step="0.01" min="0.01" class="form-control form-control-sm rev-qty" value="${it.quantity}" oninput="recalculateReviewTotals()">
+                </td>
+                <td>
+                    <input type="number" step="0.01" min="0" class="form-control form-control-sm rev-weight" value="${it.weight}" oninput="recalculateReviewTotals()">
+                </td>
+                <td>
+                    <input type="number" step="0.01" min="0" class="form-control form-control-sm rev-rate" value="${it.rate}" oninput="recalculateReviewTotals()">
+                </td>
+                <td>
+                    <strong class="rev-line-total" style="color:#1E5AA8;">₹0.00</strong>
+                </td>
+                <td>
+                    <select class="form-select form-select-sm rev-loc mb-1" onchange="onReviewLocationChange(this)">
+                        ${unassignedOpt}
+                        ${locOptions}
+                    </select>
+                    <select class="form-select form-select-sm rev-grid">
+                        ${buildGridOptionsHtml(it.location, it.grid)}
+                    </select>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    recalculateReviewTotals();
+
+    const modalEl = document.getElementById('approvalReviewModal');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+}
+
+function recalculateReviewTotals() {
+    let sumQty = 0;
+    let sumWeight = 0;
+    let sumGrand = 0;
+
+    document.querySelectorAll('#reviewItemsBody tr').forEach(tr => {
+        const mode = tr.getAttribute('data-mode') || 'per_piece';
+        const isWeightBased = (mode === 'per_kg' || mode === 'weight_x_cost' || mode === 'Weight x Cost');
+        const qty = parseFloat(tr.querySelector('.rev-qty').value) || 0;
+        const wt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
+        const rate = parseFloat(tr.querySelector('.rev-rate').value) || 0;
+
+        const lineTotal = (isWeightBased && wt > 0) ? (wt * rate) : (qty * rate);
+        tr.querySelector('.rev-line-total').textContent = '₹' + lineTotal.toFixed(2);
+
+        sumQty += qty;
+        sumWeight += wt;
+        sumGrand += lineTotal;
+    });
+
+    document.getElementById('reviewTotalQty').textContent = sumQty;
+    document.getElementById('reviewTotalWeight').textContent = sumWeight.toFixed(2) + ' kg';
+    document.getElementById('reviewGrandTotal').textContent = '₹' + sumGrand.toFixed(2);
+}
+
+function submitApprovedReview() {
+    const invId = document.getElementById('reviewInvoiceId').value;
+    const invNum = document.getElementById('reviewInvNum').value.trim();
+    const supplier = document.getElementById('reviewSupplier').value.trim();
+    const invDate = document.getElementById('reviewInvDate').value.trim();
+    const delivery = document.getElementById('reviewDelivery').value.trim();
+
+    if (!supplier || !invNum || !invDate) {
+        alert('Supplier Name, Invoice Number, and Invoice Date are required.');
+        return;
+    }
+
+    const editedItems = [];
+    let hasInvalid = false;
+    document.querySelectorAll('#reviewItemsBody tr').forEach(tr => {
+        const itemId = parseInt(tr.getAttribute('data-item-id'), 10);
+        const qty = parseFloat(tr.querySelector('.rev-qty').value) || 0;
+        const wt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
+        const rate = parseFloat(tr.querySelector('.rev-rate').value) || 0;
+        const loc = tr.querySelector('.rev-loc').value;
+        const grid = tr.querySelector('.rev-grid') ? tr.querySelector('.rev-grid').value : '';
+        const lengthLabel = tr.querySelector('.rev-length') ? tr.querySelector('.rev-length').value : '';
+
+        if (qty <= 0 || rate < 0) {
+            hasInvalid = true;
+        }
+        editedItems.push({
+            item_id: itemId,
+            quantity: qty,
+            weight: wt,
+            rate: rate,
+            location: loc,
+            grid: grid,
+            length_label: lengthLabel
+        });
+    });
+
+    if (hasInvalid || editedItems.length === 0) {
+        alert('Please enter valid quantities and unit prices for all items.');
+        return;
+    }
+
+    const btn = document.getElementById('confirmCommitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Committing...';
+
     const fd = new FormData();
     fd.append('action', 'approve');
     fd.append('invoice_id', invId);
+    fd.append('supplier_name', supplier);
+    fd.append('invoice_number', invNum);
+    fd.append('invoice_date', invDate);
+    fd.append('delivery_details', delivery);
+    fd.append('items_json', JSON.stringify(editedItems));
 
     fetch('/api/approve_purchase_entry.php', {
         method: 'POST',
@@ -921,10 +1238,14 @@ function approveInvoice(invId, invNum) {
             window.location.reload();
         } else {
             alert('Error: ' + res.message);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check-double me-1"></i> Confirm & Commit to Stock';
         }
     })
     .catch(() => {
         alert('Failed to connect to the server.');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-check-double me-1"></i> Confirm & Commit to Stock';
     });
 }
 

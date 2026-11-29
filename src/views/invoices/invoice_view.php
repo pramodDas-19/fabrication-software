@@ -298,8 +298,14 @@ $isDeliveredUnpaid = strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid'
                   <td><?= $i++ ?></td>
                   <td>
                     <strong style="color: #0f172a;"><?= htmlspecialchars($item['product_name']) ?></strong>
+                    <?php if (!empty($item['length_label'])): ?>
+                      <span class="badge bg-info text-dark" style="font-size: 10.5px;"><?= htmlspecialchars($item['length_label']) ?></span>
+                    <?php endif; ?>
                     <?php if (!empty($item['brand_name'])): ?>
                       <div class="text-muted" style="font-size: 11px;">Brand: <?= htmlspecialchars($item['brand_name']) ?></div>
+                    <?php endif; ?>
+                    <?php if (!empty($item['item_description'])): ?>
+                      <div class="text-muted fst-italic" style="font-size: 11px;"><?= htmlspecialchars($item['item_description']) ?></div>
                     <?php endif; ?>
                   </td>
                   <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($item['mode'] ?? 'Standard') ?></span></td>
@@ -318,7 +324,10 @@ $isDeliveredUnpaid = strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid'
 
         <!-- Summary Calculation Box -->
         <div class="inv-summary-box">
-          <?php $taxInclusive18 = (float)$inv['grand_total'] * 0.18; ?>
+          <?php
+            $transportGst18 = round((float)$inv['transport_charges'] * 0.18, 2);
+            $taxInclusive18 = (float)$inv['grand_total'] * 0.18;
+          ?>
           <div class="summary-row">
             <span>Materials Subtotal:</span>
             <strong>₹ <?= number_format((float)$inv['total_amount'], 2) ?></strong>
@@ -327,6 +336,12 @@ $isDeliveredUnpaid = strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid'
             <span>Transport / Logistics:</span>
             <strong>+ ₹ <?= number_format((float)$inv['transport_charges'], 2) ?></strong>
           </div>
+          <?php if ((float)$inv['transport_charges'] > 0): ?>
+          <div class="summary-row" style="color: #16845b;">
+            <span>Transport GST (18%):</span>
+            <strong>+ ₹ <?= number_format($transportGst18, 2) ?></strong>
+          </div>
+          <?php endif; ?>
           <?php if ((float)$inv['margin_percent'] > 0): ?>
           <div class="summary-row" style="color: #16845b;">
             <span>Margin (+<?= (float)$inv['margin_percent'] ?>%):</span>
@@ -340,8 +355,8 @@ $isDeliveredUnpaid = strtolower($inv['payment_status'] ?? 'unpaid') === 'unpaid'
           </div>
           <?php endif; ?>
           <div class="summary-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
-            <span>18% Tax Inclusive Value:</span>
-            <strong>₹ <?= number_format($taxInclusive18, 2) ?></strong>
+            <span>18% Tax Inclusive</span>
+            <span></span>
           </div>
           <div class="summary-row total">
             <span>Grand Total:</span>

@@ -46,6 +46,7 @@ $weightsPerPiece  = $_POST['weight_per_piece'] ?? $_POST['weight'] ?? [];
 $rates            = $_POST['rate'] ?? [];
 $costs            = $_POST['cost'] ?? [];
 $locationsIn      = $_POST['location'] ?? [];
+$gridsIn          = $_POST['grid'] ?? [];
 $notesArr         = $_POST['notes'] ?? [];
 
 if (!is_array($productIds) || empty($productIds)) {
@@ -65,6 +66,10 @@ foreach ($productIds as $i => $rawProductId) {
     $rate            = (float)($rates[$i] ?? 0);
     $totalCost       = (float)($costs[$i] ?? 0);
     $storageLocation = strtoupper(trim($conn->real_escape_string($locationsIn[$i] ?? '')));
+    $storageGrid     = strtoupper(trim($conn->real_escape_string($gridsIn[$i] ?? '')));
+    if ($storageLocation !== '' && $storageGrid === '') {
+        $storageGrid = $storageLocation . '-G1';
+    }
 
     if ($quantity <= 0 || $storageLocation === '') {
         continue;
@@ -91,8 +96,8 @@ foreach ($productIds as $i => $rawProductId) {
         $rate = round($totalCost / $quantity, 2);
     }
 
-    if ($totalCost <= 0) {
-        continue;
+    if ($totalCost < 0) {
+        $totalCost = 0;
     }
 
     $locCheck = $conn->query("SELECT location_code FROM warehouse_locations WHERE location_code = '$storageLocation'");
@@ -114,6 +119,7 @@ foreach ($productIds as $i => $rawProductId) {
         'rate'             => $rate,
         'cost'             => $totalCost,
         'location'         => $storageLocation,
+        'grid'             => $storageGrid,
         'notes'            => $notes,
     ];
 }
@@ -123,10 +129,8 @@ if (empty($items)) {
     exit;
 }
 
-$itemsTotal = array_sum(array_column($items, 'cost'));
-if ($invoiceTotal <= 0) {
-    $invoiceTotal = $itemsTotal;
-}
+$itemsTotal = round(array_sum(array_column($items, 'cost')), 2);
+$invoiceTotal = $itemsTotal;
 $grandTotal = $netAmount > 0 ? $netAmount : $invoiceTotal;
 
 $conn->begin_transaction();
@@ -153,8 +157,10 @@ try {
         $cost            = $item['cost'];
         $rate            = $item['rate'];
         $storageLocation = $item['location'];
+        $storageGrid     = $item['grid'] ?? '';
+        $lengthLabel     = trim((string)($item['length_label'] ?? ''));
         $notes           = $item['notes'];
-        $infoPayload     = json_encode(['storage_location' => $storageLocation, 'notes' => $notes]);
+        $infoPayload     = json_encode(['storage_location' => $storageLocation, 'storage_grid' => $storageGrid, 'length_label' => $lengthLabel, 'notes' => $notes]);
 
         $sql_item = "INSERT INTO purchase_items
             (invoice_id, purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
@@ -167,11 +173,18 @@ try {
 
         // Only commit stock directly if approval status is 'approved'
         if ($approvalStatus === 'approved') {
-            $remarks = "Purchase Invoice #$invoiceNumber" . ($notes ? " - $notes" : "");
+            require_once __DIR__ . '/../src/config/length_stock_helper.php';
+            $lenSuffix = $lengthLabel !== '' ? " [$lengthLabel]" : '';
+            $remarks = "Purchase Invoice #$invoiceNumber" . $lenSuffix . ($notes ? " - $notes" : "");
             $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')");
 
             // Unified Pricing Rule: this shipment's rate becomes the new rate for all stock of this product
             $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, location_code = '$storageLocation' WHERE product_id = $productId");
+
+            if ($lengthLabel !== '') {
+                $perPcWt = ($weight > 0 && $quantity > 0) ? round($weight / $quantity, 3) : 0;
+                upsertProductLengthStock($conn, $productId, $lengthLabel, $quantity, $perPcWt, $rate);
+            }
 
             $chkLoc = $conn->query("SELECT id FROM product_locations WHERE product_id = $productId AND location_code = '$storageLocation'");
             if ($chkLoc && $chkLoc->num_rows > 0) {

@@ -102,11 +102,23 @@ if (!empty($pidList)) {
     ");
     if ($cpRes) {
         while ($cp = $cpRes->fetch_assoc()) {
-            $cp['original_length'] = (float)$cp['original_length'];
-            $cp['remaining_length'] = (float)$cp['remaining_length'];
-            $cp['quantity'] = (int)$cp['quantity'];
-            $openPieces[] = $cp;
-            $totalOpenMeters += ($cp['remaining_length'] * $cp['quantity']);
+            $remLen = (float)$cp['remaining_length'];
+            $qtyCnt = max(1, (int)$cp['quantity']);
+            for ($qIdx = 1; $qIdx <= $qtyCnt; $qIdx++) {
+                $openPieces[] = [
+                    'id' => (int)$cp['id'],
+                    'unit_key' => $cp['id'] . '-' . $qIdx,
+                    'label' => $qtyCnt > 1 ? ('#' . $cp['id'] . ' (' . $qIdx . '/' . $qtyCnt . ')') : ('#' . $cp['id']),
+                    'product_id' => (int)$cp['product_id'],
+                    'original_length' => (float)$cp['original_length'],
+                    'remaining_length' => $remLen,
+                    'quantity' => 1,
+                    'location_code' => $cp['location_code'],
+                    'notes' => $cp['notes'],
+                    'created_at' => $cp['created_at']
+                ];
+                $totalOpenMeters += $remLen;
+            }
         }
     }
 }

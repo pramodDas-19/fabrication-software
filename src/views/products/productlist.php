@@ -10,6 +10,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     exit;
 }
 
+$isInventoryRole = in_array(strtolower($_SESSION['user']['role'] ?? ''), ['inventory', 'inventory_manager'], true);
+
 if (!isset($assets_path)) {
     $docRoot = rtrim(str_replace('\\', '/', $_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
     if (basename($docRoot) === 'public' || (file_exists($docRoot . '/assets/css/style.css'))) {
@@ -48,24 +50,26 @@ if ($products_res) {
     }
 }
 
-// Fetch per-product warehouse location assignments (a product can be stored in multiple locations)
+// Fetch per-product warehouse location & grid assignments (a product can be stored in multiple locations/grids)
 $productLocationsMap = [];
-$plRes = $conn->query("SELECT product_id, location_code, quantity FROM product_locations ORDER BY id ASC");
+$plRes = $conn->query("SELECT product_id, location_code, grid_code, quantity FROM product_locations ORDER BY id ASC");
 if ($plRes) {
     while ($pl = $plRes->fetch_assoc()) {
+        $label = $pl['location_code'] . (!empty($pl['grid_code']) ? ' · ' . $pl['grid_code'] : '');
         $productLocationsMap[$pl['product_id']][] = [
-            'code' => $pl['location_code'],
+            'code' => $label,
             'qty' => (int)$pl['quantity']
         ];
     }
 }
 
-// Attach a resolved location list to every product, falling back to the legacy single location_code column
+// Attach a resolved location list to every product, falling back to the legacy single location_code/grid_code columns
 foreach ($products as &$p) {
     if (!empty($productLocationsMap[$p['product_id']])) {
         $p['locations'] = $productLocationsMap[$p['product_id']];
     } elseif (!empty($p['location_code'])) {
-        $p['locations'] = [['code' => $p['location_code'], 'qty' => (int)$p['quantity']]];
+        $label = $p['location_code'] . (!empty($p['grid_code']) ? ' · ' . $p['grid_code'] : '');
+        $p['locations'] = [['code' => $label, 'qty' => (int)$p['quantity']]];
     } else {
         $p['locations'] = [];
     }
@@ -423,9 +427,11 @@ unset($p);
             <a href="add_product.php" class="btn btn-added" style="background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%); color: #fff; font-weight: 600; border: none; border-radius: 8px; padding: 8px 18px;">
                 <i class="fas fa-plus me-1"></i> Add Product
             </a>
+            <?php if (!$isInventoryRole): ?>
             <button type="button" class="btn btn-outline-primary" id="bulk-price-selected-products" style="display:none; border-radius: 8px; font-weight: 600;" disabled>
                 <i class="fas fa-tag me-1"></i> Change Price
             </button>
+            <?php endif; ?>
             <button type="button" class="btn btn-outline-danger" id="delete-selected-products" style="display:none; border-radius: 8px; font-weight: 600;" disabled>
                 <i class="fas fa-trash-alt me-1"></i> Delete Selected
             </button>
@@ -529,6 +535,7 @@ unset($p);
 
                     <div>
                         <div class="prod-card-pricing">
+                            <?php if (!$isInventoryRole): ?>
                             <div>
                                 <span class="price-value">₹<?= number_format((float)$row['rate'], 2) ?></span>
                                 <span class="price-unit">/ <?= htmlspecialchars($unitShort) ?></span>
@@ -538,6 +545,9 @@ unset($p);
                                     </div>
                                 <?php endif; ?>
                             </div>
+                            <?php else: ?>
+                            <div></div>
+                            <?php endif; ?>
                             <span class="stock-status-badge <?= $qty > 0 ? 'in-stock' : 'out-of-stock' ?>">
                                 <?= $qty > 0 ? $qty . ' in stock' : 'Out of Stock' ?>
                             </span>
@@ -613,8 +623,10 @@ unset($p);
                                 <th>Location</th>
                                 <th>Quantity</th>
                                 <th>Weight</th>
+                                <?php if (!$isInventoryRole): ?>
                                 <th>Last Purchase Price</th>
                                 <th>Price / Rate</th>
+                                <?php endif; ?>
                                 <th class="text-end">Actions</th>
                             </tr>
                         </thead>
@@ -667,6 +679,7 @@ unset($p);
                                         </span>
                                     </td>
                                     <td><?= htmlspecialchars($row['weight'] ?: '-') ?></td>
+                                    <?php if (!$isInventoryRole): ?>
                                     <td>
                                         <?php if (!empty($row['last_purchase_price']) && (float)$row['last_purchase_price'] > 0): ?>
                                             <span class="text-dark fw-bold">₹<?= number_format((float)$row['last_purchase_price'], 2) ?></span>
@@ -677,6 +690,7 @@ unset($p);
                                     <td class="editable-price-cell" data-product-id="<?= (int)$row['product_id'] ?>" data-rate="<?= (float)$row['rate'] ?>" title="Click to edit price">
                                         <span class="price-display">₹<?= number_format((float)$row['rate'], 2) ?></span> <small class="text-muted">/ <?= htmlspecialchars($unitShort) ?></small>
                                     </td>
+                                    <?php endif; ?>
                                     <td class="text-end">
                                         <div class="btn-group" role="group">
                                             <a class="btn btn-sm btn-outline-primary" href="product_card.php?id=<?= $row['product_id'] ?>" title="View Card">

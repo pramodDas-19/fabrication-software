@@ -9,6 +9,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     exit;
 }
 
+$isInventoryRole = in_array(strtolower($_SESSION['user']['role'] ?? ''), ['inventory', 'inventory_manager'], true);
+
 // Get product ID from URL parameter
 $product_id = isset($_GET['id']) ? intval($_GET['id']) : 0;
 
@@ -391,7 +393,9 @@ function priceUnitLabel($unit) {
                 <div class="inventory-status-icon">📦</div>
                 <div class="inventory-status-info">
                     <h3>In Stock: <?= (int)$product['quantity'] ?> <?= htmlspecialchars(priceUnitLabel($product['price_unit'])) ?><?= (int)$product['quantity'] === 1 ? '' : 's' ?></h3>
+                    <?php if (!$isInventoryRole): ?>
                     <p>Total Stock Value: ₹<?= number_format($totalValue, 2) ?></p>
+                    <?php endif; ?>
                 </div>
                 <?php if (!empty($product['location_code'])): ?>
                 <div class="location-badge">
@@ -418,10 +422,12 @@ function priceUnitLabel($unit) {
                     <span class="info-label">Weight per Piece</span>
                     <span class="info-value"><?= !empty($product['weight']) ? htmlspecialchars($product['weight']) . ' kg' : 'Not specified' ?></span>
                 </div>
+                <?php if (!$isInventoryRole): ?>
                 <div class="info-item">
                     <span class="info-label">Current Price</span>
                     <span class="info-value price">₹<?= number_format((float)$product['rate'], 2) ?> per <?= htmlspecialchars(priceUnitLabel($product['price_unit'])) ?></span>
                 </div>
+                <?php endif; ?>
                 <div class="info-item">
                     <span class="info-label">Brand</span>
                     <span class="info-value"><?= !empty($product['brand_name']) ? htmlspecialchars($product['brand_name']) : 'Not specified' ?></span>

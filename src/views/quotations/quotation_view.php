@@ -188,7 +188,7 @@ echo "<tr>
 
 <td>".$i++."</td>
 
-<td class='product-name'>".htmlspecialchars($row['product_name'] ?? '')."</td>
+<td class='product-name'>".htmlspecialchars($row['product_name'] ?? '').(!empty($row['length_label']) ? " <span class='badge bg-info text-dark' style='font-size:11px;'>".htmlspecialchars($row['length_label'])."</span>" : "").(!empty($row['item_description']) ? "<br><small class='text-muted fst-italic'>".htmlspecialchars($row['item_description'])."</small>" : "")."</td>
 
 <td>".$row['mode']."</td>
 
@@ -220,21 +220,23 @@ echo "<tr>
 <?php
 $sub = (float)($q['total_amount'] ?? 0);
 $transport = (float)($q['transport_charges'] ?? 0);
+$transportGst = round($transport * 0.18, 2);
 $discountPct = (float)($q['discount_percent'] ?? 0);
 $discountAmt = $sub * ($discountPct / 100);
-$grand = (float)($q['grand_total'] ?? ($sub + $transport - $discountAmt));
+$grand = (float)($q['grand_total'] ?? ($sub + $transport + $transportGst - $discountAmt));
 $taxInclusive18 = $grand * 0.18;
 ?>
 <div class="total-line"><span>Items Subtotal</span><strong>₹ <?php echo number_format($sub, 2); ?></strong></div>
 <?php if ($transport > 0): ?>
 <div class="total-line"><span>Transport / Logistics</span><strong>+ ₹ <?php echo number_format($transport, 2); ?></strong></div>
+<div class="total-line"><span>Transport GST (18%)</span><strong>+ ₹ <?php echo number_format($transportGst, 2); ?></strong></div>
 <?php endif; ?>
 <?php if ($discountAmt > 0): ?>
 <div class="total-line"><span>Discount (<?php echo number_format($discountPct, 1); ?>%)</span><strong>- ₹ <?php echo number_format($discountAmt, 2); ?></strong></div>
 <?php endif; ?>
 <div class="total-line" style="color: #64748b; font-size: 13px; border-top: 1px dashed #e2e8f0; padding-top: 6px;">
-<span>18% Tax Inclusive Value</span>
-<strong style="color: #64748b;">₹ <?php echo number_format($taxInclusive18, 2); ?></strong>
+<span>18% Tax Inclusive</span>
+<span></span>
 </div>
 <div class="total-line grand"><span>Grand Total</span><strong>₹ <?php echo number_format($grand, 2); ?></strong></div>
 </div>

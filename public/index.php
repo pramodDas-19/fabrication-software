@@ -9,29 +9,77 @@ if (!isset($_SESSION['user'])) {
 
 require_once __DIR__ . '/../src/config/db.php';
 
-// -------------------------------------------------------------
-// 1. Quotations Metric (Card 1: Quotation)
-// -------------------------------------------------------------
-$resQ = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM quotations");
-$qData = $resQ ? $resQ->fetch_assoc() : ['total' => 0, 'count' => 0];
-$totalQuotationAmount = (float)($qData['total'] ?? 0);
-$totalQuotationCount = (int)($qData['count'] ?? 0);
+$role = strtolower($_SESSION['user']['role'] ?? 'admin');
+$userId = (int)($_SESSION['user']['id'] ?? 0);
+$isInventoryRole = in_array($role, ['inventory', 'inventory_manager'], true);
+$isSalesRole = ($role === 'sales');
 
-// -------------------------------------------------------------
-// 2. Pending Orders / Unsettled Invoices (Card 2: Pending order)
-// -------------------------------------------------------------
-$resPending = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM sales_invoices WHERE LOWER(payment_status) != 'paid' OR payment_status IS NULL");
-$pendingData = $resPending ? $resPending->fetch_assoc() : ['total' => 0, 'count' => 0];
-$totalPendingAmount = (float)($pendingData['total'] ?? 0);
-$totalPendingCount = (int)($pendingData['count'] ?? 0);
+$salesQuoteWhere = $isSalesRole ? " WHERE created_by = $userId " : "";
+$salesInvWhereAnd = $isSalesRole ? " AND created_by = $userId " : "";
+$salesInvWhere = $isSalesRole ? " WHERE created_by = $userId " : "";
 
-// -------------------------------------------------------------
-// 3. Settled Payments (Card 3: Payment)
-// -------------------------------------------------------------
-$resPaid = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM sales_invoices WHERE LOWER(payment_status) = 'paid'");
-$paidData = $resPaid ? $resPaid->fetch_assoc() : ['total' => 0, 'count' => 0];
-$totalPaidAmount = (float)($paidData['total'] ?? 0);
-$totalPaidCount = (int)($paidData['count'] ?? 0);
+if ($isInventoryRole) {
+    // Inventory Dashboard Metrics (Zero prices/rupees)
+    $resPur = $conn->query("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN LOWER(approval_status) = 'pending' THEN 1 ELSE 0 END), 0) AS pending FROM purchase_invoices");
+    $purData = $resPur ? $resPur->fetch_assoc() : ['total' => 0, 'pending' => 0];
+    $invPurchaseCount = (int)($purData['total'] ?? 0);
+    $invPendingApprovalCount = (int)($purData['pending'] ?? 0);
+
+    $resGrids = $conn->query("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN COALESCE(used_units, 0) = 0 THEN 1 ELSE 0 END), 0) AS empty_grids FROM warehouse_grids");
+    $gridData = $resGrids ? $resGrids->fetch_assoc() : ['total' => 0, 'empty_grids' => 0];
+    $invTotalGrids = (int)($gridData['total'] ?? 0);
+    $invEmptyGrids = (int)($gridData['empty_grids'] ?? 0);
+
+    $resLow = $conn->query("SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(quantity, 0) <= 10");
+    $lowData = $resLow ? $resLow->fetch_assoc() : ['cnt' => 0];
+    $invLowStockCount = (int)($lowData['cnt'] ?? 0);
+
+    $invCutPiecesCount = 0;
+    $resCut = @$conn->query("SELECT COUNT(*) AS cnt FROM cut_pieces WHERE LOWER(COALESCE(status, 'available')) = 'available'");
+    if ($resCut) {
+        $cutRow = $resCut->fetch_assoc();
+        $invCutPiecesCount = (int)($cutRow['cnt'] ?? 0);
+    }
+
+    $recentPurchases = [];
+    $resRecPur = $conn->query("
+        SELECT id, COALESCE(NULLIF(invoice_number, ''), invoice_no, 'N/A') AS inv_num,
+               COALESCE(NULLIF(supplier_name, ''), party_name, 'Unknown Supplier') AS supplier,
+               invoice_date, approval_status, created_at
+        FROM purchase_invoices
+        ORDER BY id DESC
+        LIMIT 8
+    ");
+    if ($resRecPur) {
+        while ($rp = $resRecPur->fetch_assoc()) {
+            $recentPurchases[] = $rp;
+        }
+    }
+} else {
+    // -------------------------------------------------------------
+    // 1. Quotations Metric (Card 1: Quotation)
+    // -------------------------------------------------------------
+    $resQ = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM quotations" . $salesQuoteWhere);
+    $qData = $resQ ? $resQ->fetch_assoc() : ['total' => 0, 'count' => 0];
+    $totalQuotationAmount = (float)($qData['total'] ?? 0);
+    $totalQuotationCount = (int)($qData['count'] ?? 0);
+
+    // -------------------------------------------------------------
+    // 2. Pending Orders / Unsettled Invoices (Card 2: Pending order)
+    // -------------------------------------------------------------
+    $resPending = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM sales_invoices WHERE (LOWER(payment_status) != 'paid' OR payment_status IS NULL)" . $salesInvWhereAnd);
+    $pendingData = $resPending ? $resPending->fetch_assoc() : ['total' => 0, 'count' => 0];
+    $totalPendingAmount = (float)($pendingData['total'] ?? 0);
+    $totalPendingCount = (int)($pendingData['count'] ?? 0);
+
+    // -------------------------------------------------------------
+    // 3. Settled Payments (Card 3: Payment)
+    // -------------------------------------------------------------
+    $resPaid = $conn->query("SELECT SUM(COALESCE(grand_total, total_amount, 0)) AS total, COUNT(*) AS count FROM sales_invoices WHERE LOWER(payment_status) = 'paid'" . $salesInvWhereAnd);
+    $paidData = $resPaid ? $resPaid->fetch_assoc() : ['total' => 0, 'count' => 0];
+    $totalPaidAmount = (float)($paidData['total'] ?? 0);
+    $totalPaidCount = (int)($paidData['count'] ?? 0);
+}
 
 // -------------------------------------------------------------
 // 4. Products / Live Inventory Summary (Card 4)
@@ -60,80 +108,82 @@ if ($resCatStock) {
 $totalCategoriesCount = count($categoriesStock);
 
 // -------------------------------------------------------------
-// 6. Active Users
+// 6. Active Users & Sales/Admin Tables (Skipped for Inventory)
 // -------------------------------------------------------------
 $activeUsersList = [];
-$resUsers = $conn->query("SELECT id, name, email, role, user_code, status FROM users WHERE status = 'active' OR status = '1' OR status = 1 ORDER BY id ASC LIMIT 5");
-if ($resUsers) {
-    while ($u = $resUsers->fetch_assoc()) {
-        $activeUsersList[] = $u;
-    }
-}
-$activeUsersCount = count($activeUsersList);
-
-// -------------------------------------------------------------
-// 7. Recent Quotations (Last 5)
-// -------------------------------------------------------------
+$activeUsersCount = 0;
 $recentQuotations = [];
-$resRecentQ = $conn->query("SELECT q.id, q.quotation_number, COALESCE(q.grand_total, q.total_amount, 0) AS amount, q.status, q.created_at, c.name AS customer_name, c.company 
-                             FROM quotations q 
-                             LEFT JOIN customers c ON q.customer_id = c.id 
-                             ORDER BY q.id DESC LIMIT 5");
-if ($resRecentQ) {
-    while ($rq = $resRecentQ->fetch_assoc()) {
-        $recentQuotations[] = $rq;
-    }
-}
-
-// -------------------------------------------------------------
-// 8. Recent Invoices (Last 5)
-// -------------------------------------------------------------
 $recentInvoices = [];
-$resRecentInv = $conn->query("SELECT i.id, i.invoice_number, COALESCE(i.grand_total, i.total_amount, 0) AS amount, i.payment_status, i.delivery_status, i.created_at, c.name AS customer_name, c.company 
-                               FROM sales_invoices i 
-                               LEFT JOIN customers c ON i.customer_id = c.id 
-                               ORDER BY i.id DESC LIMIT 5");
-if ($resRecentInv) {
-    while ($ri = $resRecentInv->fetch_assoc()) {
-        $recentInvoices[] = $ri;
-    }
-}
-
-// -------------------------------------------------------------
-// 9. Monthly Conversion Chart (Quotations vs Converted Invoices)
-// -------------------------------------------------------------
 $monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 $monthlyQuotes = array_fill(1, 12, 0);
 $monthlyInvoices = array_fill(1, 12, 0);
+$conversionRate = 0;
 
-$resQMonth = $conn->query("SELECT CAST(strftime('%m', created_at) AS INTEGER) AS m, COUNT(*) AS cnt FROM quotations GROUP BY strftime('%m', created_at)");
-if ($resQMonth) {
-    while ($row = $resQMonth->fetch_assoc()) {
-        $m = (int)$row['m'];
-        if ($m >= 1 && $m <= 12) {
-            $monthlyQuotes[$m] = (int)$row['cnt'];
+if (!$isInventoryRole) {
+    if (!$isSalesRole) {
+        $resUsers = $conn->query("SELECT id, name, email, role, user_code, status FROM users WHERE status = 'active' OR status = '1' OR status = 1 ORDER BY id ASC LIMIT 5");
+        if ($resUsers) {
+            while ($u = $resUsers->fetch_assoc()) {
+                $activeUsersList[] = $u;
+            }
+        }
+        $activeUsersCount = count($activeUsersList);
+    }
+
+    // 7. Recent Quotations (Last 5)
+    $qAliasWhere = $isSalesRole ? " WHERE q.created_by = $userId " : "";
+    $resRecentQ = $conn->query("SELECT q.id, q.quotation_number, COALESCE(q.grand_total, q.total_amount, 0) AS amount, q.status, q.created_at, c.name AS customer_name, c.company 
+                                 FROM quotations q 
+                                 LEFT JOIN customers c ON q.customer_id = c.id" . $qAliasWhere . "
+                                 ORDER BY q.id DESC LIMIT 5");
+    if ($resRecentQ) {
+        while ($rq = $resRecentQ->fetch_assoc()) {
+            $recentQuotations[] = $rq;
         }
     }
-}
 
-$resInvMonth = $conn->query("SELECT CAST(strftime('%m', created_at) AS INTEGER) AS m, COUNT(*) AS cnt FROM sales_invoices GROUP BY strftime('%m', created_at)");
-if ($resInvMonth) {
-    while ($row = $resInvMonth->fetch_assoc()) {
-        $m = (int)$row['m'];
-        if ($m >= 1 && $m <= 12) {
-            $monthlyInvoices[$m] = (int)$row['cnt'];
+    // 8. Recent Invoices (Last 5)
+    $iAliasWhere = $isSalesRole ? " WHERE i.created_by = $userId " : "";
+    $resRecentInv = $conn->query("SELECT i.id, i.invoice_number, COALESCE(i.grand_total, i.total_amount, 0) AS amount, i.payment_status, i.delivery_status, i.created_at, c.name AS customer_name, c.company 
+                                   FROM sales_invoices i 
+                                   LEFT JOIN customers c ON i.customer_id = c.id" . $iAliasWhere . "
+                                   ORDER BY i.id DESC LIMIT 5");
+    if ($resRecentInv) {
+        while ($ri = $resRecentInv->fetch_assoc()) {
+            $recentInvoices[] = $ri;
         }
     }
-}
 
-// Conversion Rate %
-$totalConvertedQuotes = 0;
-$resConv = $conn->query("SELECT COUNT(*) AS cnt FROM quotations WHERE LOWER(status) = 'converted'");
-if ($resConv) {
-    $rowConv = $resConv->fetch_assoc();
-    $totalConvertedQuotes = (int)($rowConv['cnt'] ?? 0);
+    // 9. Monthly Conversion Chart (Quotations vs Converted Invoices)
+    $resQMonth = $conn->query("SELECT CAST(strftime('%m', created_at) AS INTEGER) AS m, COUNT(*) AS cnt FROM quotations" . $salesQuoteWhere . " GROUP BY strftime('%m', created_at)");
+    if ($resQMonth) {
+        while ($row = $resQMonth->fetch_assoc()) {
+            $m = (int)$row['m'];
+            if ($m >= 1 && $m <= 12) {
+                $monthlyQuotes[$m] = (int)$row['cnt'];
+            }
+        }
+    }
+
+    $resInvMonth = $conn->query("SELECT CAST(strftime('%m', created_at) AS INTEGER) AS m, COUNT(*) AS cnt FROM sales_invoices" . $salesInvWhere . " GROUP BY strftime('%m', created_at)");
+    if ($resInvMonth) {
+        while ($row = $resInvMonth->fetch_assoc()) {
+            $m = (int)$row['m'];
+            if ($m >= 1 && $m <= 12) {
+                $monthlyInvoices[$m] = (int)$row['cnt'];
+            }
+        }
+    }
+
+    // Conversion Rate %
+    $totalConvertedQuotes = 0;
+    $resConv = $conn->query("SELECT COUNT(*) AS cnt FROM quotations WHERE LOWER(status) = 'converted'" . ($isSalesRole ? " AND created_by = $userId " : ""));
+    if ($resConv) {
+        $rowConv = $resConv->fetch_assoc();
+        $totalConvertedQuotes = (int)($rowConv['cnt'] ?? 0);
+    }
+    $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $totalQuotationCount) * 100) : 0;
 }
-$conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $totalQuotationCount) * 100) : 0;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -800,9 +850,9 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
       <!-- Page Header -->
       <div class="dashboard-header">
         <div class="dashboard-header-content">
-          <p class="dashboard-eyebrow">Overview Dashboard</p>
-          <h1>Sales & Inventory Command Center</h1>
-          <p>Real-time operational counts: Quotations, Pending Orders, Settlements, and Category-Wise Stock.</p>
+          <p class="dashboard-eyebrow"><?= $isInventoryRole ? 'Inventory Overview' : ($isSalesRole ? 'My Sales Overview' : 'Overview Dashboard') ?></p>
+          <h1><?= $isInventoryRole ? 'Inventory & Warehouse Command Center' : ($isSalesRole ? 'Sales Performance & Pipeline' : 'Sales & Inventory Command Center') ?></h1>
+          <p><?= $isInventoryRole ? 'Real-time physical stock, warehouse grids, purchase entries, and cut-pieces yard.' : ($isSalesRole ? 'Your personal quotation pipeline, pending orders, settlements, and live warehouse stock.' : 'Real-time operational counts: Quotations, Pending Orders, Settlements, and Category-Wise Stock.') ?></p>
         </div>
         <div class="dashboard-date-pill">
           <span class="status-dot"></span>
@@ -810,6 +860,107 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
         </div>
       </div>
 
+      <?php if ($isInventoryRole): ?>
+      <!-- 4 Clickable Inventory Pipeline Cards (Zero Prices) -->
+      <div class="pipeline-grid">
+        <a href="../src/views/purchases/purchase_entry.php" class="pipeline-card card-quote" title="Click to add or view purchase entries">
+          <div class="pipeline-header">
+            <div class="pipeline-badge-group">
+              <div class="pipeline-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M7 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"></path>
+                  <path d="M16 8h5v11a1 1 0 0 1-1 1H16z"></path>
+                </svg>
+              </div>
+              <span class="pipeline-title">Purchase Entries</span>
+            </div>
+            <div class="pipeline-action-arrow">↗</div>
+          </div>
+          <div class="pipeline-hero-number">
+            <span class="counter-int" data-value="<?= $invPurchaseCount ?>">0</span>
+            <span class="pipeline-hero-unit">Entries</span>
+          </div>
+          <div class="pipeline-footer">
+            <span>Pending Approval</span>
+            <span class="pipeline-amount-value"><?= $invPendingApprovalCount ?> Waiting</span>
+          </div>
+        </a>
+
+        <a href="../src/views/inventory/warehouse_locations.php" class="pipeline-card card-paid" title="Click to view warehouse grid map">
+          <div class="pipeline-header">
+            <div class="pipeline-badge-group">
+              <div class="pipeline-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="14" width="7" height="7"></rect>
+                  <rect x="3" y="14" width="7" height="7"></rect>
+                </svg>
+              </div>
+              <span class="pipeline-title">Warehouse Grids</span>
+            </div>
+            <div class="pipeline-action-arrow">↗</div>
+          </div>
+          <div class="pipeline-hero-number">
+            <span class="counter-int" data-value="<?= $invTotalGrids ?>">0</span>
+            <span class="pipeline-hero-unit">Grids</span>
+          </div>
+          <div class="pipeline-footer">
+            <span>Empty Grids Ready</span>
+            <span class="pipeline-amount-value"><?= $invEmptyGrids ?> Available</span>
+          </div>
+        </a>
+
+        <a href="../src/views/inventory/stock_list.php" class="pipeline-card card-pending" title="Click to inspect low stock items">
+          <div class="pipeline-header">
+            <div class="pipeline-badge-group">
+              <div class="pipeline-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                  <line x1="12" y1="9" x2="12" y2="13"></line>
+                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+              </div>
+              <span class="pipeline-title">Low Stock Alerts</span>
+            </div>
+            <div class="pipeline-action-arrow">↗</div>
+          </div>
+          <div class="pipeline-hero-number">
+            <span class="counter-int" data-value="<?= $invLowStockCount ?>">0</span>
+            <span class="pipeline-hero-unit">SKUs</span>
+          </div>
+          <div class="pipeline-footer">
+            <span>Threshold (&le; 10 units)</span>
+            <span class="pipeline-amount-value">Check Stock List</span>
+          </div>
+        </a>
+
+        <a href="../src/views/inventory/cut_pieces.php" class="pipeline-card card-stock" title="Click to view cut-pieces yard">
+          <div class="pipeline-header">
+            <div class="pipeline-badge-group">
+              <div class="pipeline-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="6" cy="6" r="3"></circle>
+                  <circle cx="6" cy="18" r="3"></circle>
+                  <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
+                  <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
+                </svg>
+              </div>
+              <span class="pipeline-title">Cut-Pieces Yard</span>
+            </div>
+            <div class="pipeline-action-arrow">↗</div>
+          </div>
+          <div class="pipeline-hero-number">
+            <span class="counter-int" data-value="<?= $invCutPiecesCount ?>">0</span>
+            <span class="pipeline-hero-unit">Pieces</span>
+          </div>
+          <div class="pipeline-footer">
+            <span>Total Physical Stock</span>
+            <span class="pipeline-amount-value"><?= number_format($totalStockItems) ?> Units (<?= $totalProductSkus ?> SKUs)</span>
+          </div>
+        </a>
+      </div>
+      <?php else: ?>
       <!-- 4 Clickable Pipeline Cards (Operational Number as Hero) -->
       <div class="pipeline-grid">
         
@@ -912,6 +1063,7 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
         </a>
 
       </div>
+      <?php endif; ?>
 
       <!-- DEDICATED SECTION: CATEGORY-WISE INVENTORY STOCK -->
       <div class="category-section">
@@ -928,7 +1080,7 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
             <p>Live physical stock counts across all <?= $totalCategoriesCount ?> material categories (<?= number_format($totalStockItems) ?> total available units)</p>
           </div>
           <a href="../src/views/inventory/stock_list.php" class="header-action-btn">
-            View Full Stock List & Pricing →
+            <?= $isInventoryRole ? 'View Full Stock List →' : 'View Full Stock List & Pricing →' ?>
           </a>
         </div>
 
@@ -958,8 +1110,50 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
         </div>
       </div>
 
+      <?php if ($isInventoryRole): ?>
+      <!-- Recent Purchase Entries (Zero Prices) -->
+      <div class="dashboard-card" style="margin-bottom: 24px;">
+        <div class="card-header-bar">
+          <div>
+            <h2>Recent Purchase Entries</h2>
+            <p>Latest incoming stock shipments &amp; approval status</p>
+          </div>
+          <a href="../src/views/purchases/purchase_entry.php" class="header-action-btn">+ New Purchase Entry →</a>
+        </div>
+        <div style="overflow-x: auto;">
+          <table class="custom-table">
+            <thead>
+              <tr>
+                <th>Invoice #</th>
+                <th>Supplier</th>
+                <th>Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php if (!empty($recentPurchases)): ?>
+                <?php foreach ($recentPurchases as $rp): ?>
+                  <?php
+                    $apStatus = strtolower($rp['approval_status'] ?: 'approved');
+                    $apClass = ($apStatus === 'approved') ? 'badge-converted' : (($apStatus === 'rejected') ? 'badge-unpaid' : 'badge-pending');
+                  ?>
+                  <tr>
+                    <td class="doc-num"><?= htmlspecialchars($rp['inv_num']) ?></td>
+                    <td><div class="customer-cell"><?= htmlspecialchars($rp['supplier']) ?></div></td>
+                    <td><?= htmlspecialchars($rp['invoice_date'] ?: ($rp['created_at'] ? date('Y-m-d', strtotime($rp['created_at'])) : '—')) ?></td>
+                    <td><span class="badge-status <?= $apClass ?>"><?= htmlspecialchars(ucfirst($apStatus)) ?></span></td>
+                  </tr>
+                <?php endforeach; ?>
+              <?php else: ?>
+                <tr><td colspan="4" style="text-align: center; color: var(--app-text-muted); padding: 24px;">No purchase entries recorded yet.</td></tr>
+              <?php endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <?php else: ?>
       <!-- Middle Section: Conversion Analytics & Active Team -->
-      <div class="middle-grid">
+      <div class="middle-grid" <?= $isSalesRole ? 'style="grid-template-columns: 1fr;"' : '' ?>>
         
         <!-- Quotation to Invoice Conversion Chart -->
         <div class="dashboard-card">
@@ -978,6 +1172,7 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
           </div>
         </div>
 
+        <?php if (!$isSalesRole): ?>
         <!-- Active Team List -->
         <div class="dashboard-card">
           <div class="card-header-bar">
@@ -1011,6 +1206,7 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
           </div>
           <a href="../src/views/users/userlists.php" class="team-footer-link">Manage Users & Permissions →</a>
         </div>
+        <?php endif; ?>
 
       </div>
 
@@ -1134,6 +1330,7 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
         </div>
 
       </div>
+      <?php endif; ?>
 
     </div>
   </div>
@@ -1251,8 +1448,11 @@ $conversionRate = ($totalQuotationCount > 0) ? round(($totalConvertedQuotes / $t
     }
   };
 
-  const chart = new ApexCharts(document.querySelector("#conversion_chart"), chartOptions);
-  chart.render();
+  const chartEl = document.querySelector("#conversion_chart");
+  if (chartEl) {
+    const chart = new ApexCharts(chartEl, chartOptions);
+    chart.render();
+  }
 </script>
 
 </body>

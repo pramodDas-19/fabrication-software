@@ -12,7 +12,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
 $role = $_SESSION['user']['role'];
 
-// Fetch Summary Stats
+// Fetch Summary Stats (Active open pieces only)
 $summarySql = "
     SELECT 
         COALESCE(SUM(quantity), 0) AS total_pieces,
@@ -20,6 +20,7 @@ $summarySql = "
         COUNT(DISTINCT product_id) AS total_products,
         COUNT(DISTINCT location_code) AS total_locations
     FROM cut_pieces
+    WHERE remaining_length > 0 AND quantity > 0
 ";
 $summaryRes = $conn->query($summarySql);
 $summary = $summaryRes ? $summaryRes->fetch_assoc() : [
@@ -29,22 +30,43 @@ $summary = $summaryRes ? $summaryRes->fetch_assoc() : [
     'total_locations' => 0
 ];
 
-// Fetch Cut Pieces
+// Fetch Active Cut Pieces grouped by Category
 $listSql = "
     SELECT cp.*, 
            p.product_name, 
            p.calculation_mode, 
            p.brand_name,
            p.rate AS product_rate,
+           p.grid_code AS product_grid,
            c.category_name,
            s.subcategory_name
     FROM cut_pieces cp
     LEFT JOIN products p ON cp.product_id = p.product_id
     LEFT JOIN categories c ON p.category_id = c.category_id
     LEFT JOIN subcategories s ON p.subcategory_id = s.subcategory_id
-    ORDER BY cp.created_at DESC, cp.id DESC
+    WHERE cp.remaining_length > 0 AND cp.quantity > 0
+    ORDER BY c.category_name ASC, p.product_name ASC, cp.remaining_length DESC
 ";
 $listResult = $conn->query($listSql);
+
+$groupedCutPieces = [];
+$totalActiveRows = 0;
+if ($listResult) {
+    while ($row = $listResult->fetch_assoc()) {
+        $catName = trim($row['category_name'] ?? '') !== '' ? $row['category_name'] : 'General';
+        if (!isset($groupedCutPieces[$catName])) {
+            $groupedCutPieces[$catName] = [
+                'total_pieces' => 0,
+                'total_meters' => 0,
+                'items' => []
+            ];
+        }
+        $groupedCutPieces[$catName]['total_pieces'] += (int)$row['quantity'];
+        $groupedCutPieces[$catName]['total_meters'] += ((float)$row['remaining_length'] * (int)$row['quantity']);
+        $groupedCutPieces[$catName]['items'][] = $row;
+        $totalActiveRows++;
+    }
+}
 
 // Fetch Products for dropdown
 $productsSql = "
@@ -75,146 +97,158 @@ if ($locResult) {
 <html lang="en">
 <?php include __DIR__ . '/../partials/head.php'; ?>
 <style>
+    .cut-pieces-page { padding-bottom: 40px; }
     .cut-pieces-page .page-header { margin-bottom: 22px; }
-    
+
     .kpi-summary {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
         gap: 16px;
         margin-bottom: 24px;
     }
-    @media (max-width: 992px) {
-        .kpi-summary { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (max-width: 576px) {
-        .kpi-summary { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 992px) { .kpi-summary { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 576px) { .kpi-summary { grid-template-columns: 1fr; } }
 
     .kpi-card {
-        padding: 20px 22px;
+        padding: 18px 20px;
         background: #fff;
-        border: 1px solid #e9ecef;
-        border-radius: 12px;
-        box-shadow: 0 3px 14px rgba(30,90,168,.05);
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
         display: flex;
         align-items: center;
-        gap: 16px;
+        gap: 14px;
     }
     .kpi-icon {
-        width: 48px;
-        height: 48px;
+        width: 46px;
+        height: 46px;
         border-radius: 12px;
         display: flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
     }
-    .kpi-icon.blue { background: rgba(30, 90, 168, 0.12); color: #1E5AA8; }
-    .kpi-icon.orange { background: rgba(249, 115, 22, 0.12); color: #F97316; }
-    .kpi-icon.green { background: rgba(16, 185, 129, 0.12); color: #10B981; }
-    .kpi-icon.purple { background: rgba(111, 66, 193, 0.12); color: #6f42c1; }
+    .kpi-icon.blue   { background: #eff6ff; color: #1E5AA8; }
+    .kpi-icon.orange { background: #fff7ed; color: #F97316; }
+    .kpi-icon.green  { background: #ecfdf5; color: #10B981; }
+    .kpi-icon.purple { background: #f5f3ff; color: #7c3aed; }
 
     .kpi-content span {
         display: block;
-        color: #6c757d;
-        font-size: 12px;
-        font-weight: 600;
+        color: #64748b;
+        font-size: 11px;
+        font-weight: 700;
         letter-spacing: .5px;
         text-transform: uppercase;
     }
     .kpi-content strong {
         display: block;
         margin-top: 4px;
-        color: #1d2939;
+        color: #0f172a;
         font-size: 24px;
-        font-weight: 700;
+        font-weight: 800;
     }
 
-    .card-panel {
+    /* Filter Bar */
+    .catalog-filter-bar {
         background: #fff;
-        border: 1px solid #e9ecef;
-        border-radius: 12px;
-        box-shadow: 0 3px 14px rgba(30,90,168,.05);
-        overflow: hidden;
-        margin-bottom: 24px;
-    }
-    .card-panel-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 20px 24px;
-        border-bottom: 1px solid #e9ecef;
-        flex-wrap: wrap;
-    }
-    .card-panel-header h5 {
-        margin: 0;
-        color: #1E5AA8;
-        font-size: 18px;
-        font-weight: 700;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .filter-bar {
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 16px 20px;
+        margin-bottom: 22px;
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 16px 24px;
-        background: #f8f9fa;
-        border-bottom: 1px solid #e9ecef;
         flex-wrap: wrap;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
     }
-    .filter-bar .search-input {
-        min-width: 260px;
-        flex: 1;
+    .catalog-filter-bar .search-input { flex: 1; min-width: 260px; border-radius: 8px; }
+
+    /* Category Section Cards */
+    .cut-category-section {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(15, 23, 42, 0.04);
+        margin-bottom: 22px;
+        overflow: hidden;
+    }
+    .cut-category-banner {
+        background: linear-gradient(135deg, #1E5AA8 0%, #0f766e 100%);
+        color: #fff;
+        padding: 14px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        cursor: pointer;
+        user-select: none;
+    }
+    .cut-category-banner:hover { filter: brightness(1.04); }
+    .cut-cat-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+    }
+    .cut-cat-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    .cat-pill {
+        background: rgba(255, 255, 255, 0.18);
+        color: #fff;
+        padding: 4px 10px;
+        border-radius: 20px;
     }
 
-    .cut-table {
-        margin: 0;
-        width: 100%;
-    }
+    .cut-table { margin: 0; width: 100%; border-collapse: collapse; }
     .cut-table thead th {
-        padding: 14px 18px;
-        background: #ebf5fb;
-        border-bottom: 2px solid #5dade2;
-        color: #1a5276;
+        padding: 12px 16px;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        color: #475569;
         font-size: 11px;
         font-weight: 700;
-        letter-spacing: .4px;
+        letter-spacing: .45px;
         text-transform: uppercase;
         white-space: nowrap;
     }
     .cut-table tbody td {
-        padding: 14px 18px;
+        padding: 14px 16px;
+        color: #334155;
         vertical-align: middle;
+        border-bottom: 1px solid #f1f5f9;
         font-size: 13px;
-        border-bottom: 1px solid #f0f2f5;
     }
-    .cut-table tbody tr:hover {
-        background-color: #fafbfc;
-    }
+    .cut-table tbody tr:last-child td { border-bottom: none; }
+    .cut-table tbody tr:hover { background-color: #f8fafc; }
 
     .progress-bar-container {
-        width: 140px;
-        background-color: #e9ecef;
-        border-radius: 6px;
+        width: 110px;
+        height: 6px;
+        background: #e2e8f0;
+        border-radius: 99px;
         overflow: hidden;
-        height: 8px;
         margin-top: 5px;
     }
     .progress-bar-fill {
         height: 100%;
-        background: linear-gradient(90deg, #1E5AA8, #F08A2E);
-        border-radius: 6px;
+        background: linear-gradient(90deg, #F97316, #10B981);
+        border-radius: 99px;
     }
 
     .location-badge {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 4px 10px;
+        gap: 5px;
+        padding: 4px 9px;
         border-radius: 6px;
         background: #eef2ff;
         color: #3730a3;
@@ -236,12 +270,8 @@ if ($locResult) {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        transition: opacity 0.2s;
     }
-    .btn-gradient:hover {
-        color: #fff;
-        opacity: 0.92;
-    }
+    .btn-gradient:hover { color: #fff; opacity: 0.92; }
 
     .modal-header {
         background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%);
@@ -263,8 +293,8 @@ if ($locResult) {
             <!-- Page Header -->
             <div class="page-header">
                 <div class="page-title">
-                    <h4>Cut-Pieces Yard Stock</h4>
-                    <h6>Track off-cuts, physical yard storage, and remnant allocations</h6>
+                    <h4>Cut-Pieces & Open Bundles Yard</h4>
+                    <h6>Category-wise open bundles, off-cut lengths, and yard location tracking</h6>
                 </div>
                 <div class="page-btn">
                     <button type="button" class="btn btn-gradient" data-bs-toggle="modal" data-bs-target="#addCutPieceModal">
@@ -276,29 +306,23 @@ if ($locResult) {
             <!-- Summary KPI Cards -->
             <div class="kpi-summary">
                 <div class="kpi-card">
-                    <div class="kpi-icon blue">
-                        <i class="fas fa-layer-group fa-lg"></i>
-                    </div>
+                    <div class="kpi-icon blue"><i class="fas fa-layer-group fa-lg"></i></div>
                     <div class="kpi-content">
-                        <span>Total Off-Cut Pieces</span>
+                        <span>Active Open Pieces</span>
                         <strong><?= number_format($summary['total_pieces']) ?></strong>
                     </div>
                 </div>
 
                 <div class="kpi-card">
-                    <div class="kpi-icon orange">
-                        <i class="fas fa-ruler-combined fa-lg"></i>
-                    </div>
+                    <div class="kpi-icon orange"><i class="fas fa-ruler-combined fa-lg"></i></div>
                     <div class="kpi-content">
                         <span>Total Length in Yard</span>
-                        <strong><?= number_format($summary['total_length'], 2) ?> <small style="font-size:14px;color:#6c757d;">M</small></strong>
+                        <strong><?= number_format($summary['total_length'], 2) ?> <small style="font-size:14px;color:#64748b;">M</small></strong>
                     </div>
                 </div>
 
                 <div class="kpi-card">
-                    <div class="kpi-icon green">
-                        <i class="fas fa-boxes fa-lg"></i>
-                    </div>
+                    <div class="kpi-icon green"><i class="fas fa-boxes fa-lg"></i></div>
                     <div class="kpi-content">
                         <span>Products with Cut-Offs</span>
                         <strong><?= number_format($summary['total_products']) ?></strong>
@@ -306,79 +330,86 @@ if ($locResult) {
                 </div>
 
                 <div class="kpi-card">
-                    <div class="kpi-icon purple">
-                        <i class="fas fa-warehouse fa-lg"></i>
-                    </div>
+                    <div class="kpi-icon purple"><i class="fas fa-warehouse fa-lg"></i></div>
                     <div class="kpi-content">
-                        <span>Storage Locations</span>
+                        <span>Yard Locations Used</span>
                         <strong><?= number_format($summary['total_locations']) ?></strong>
                     </div>
                 </div>
             </div>
 
-            <!-- Cut Pieces Table Panel -->
-            <div class="card-panel">
-                <div class="card-panel-header">
-                    <h5><i class="fas fa-cubes"></i> Yard Off-Cuts Inventory</h5>
-                    <div class="text-muted" style="font-size: 13px;">
-                        Showing <?= $listResult ? $listResult->num_rows : 0 ?> items
-                    </div>
+            <!-- Filter Bar -->
+            <div class="catalog-filter-bar">
+                <input type="text" id="tableSearch" class="form-control search-input" placeholder="Search by product, category, notes, or location...">
+                
+                <select id="locationFilter" class="form-select" style="max-width: 240px;">
+                    <option value="">All Yard Locations</option>
+                    <?php foreach ($locations as $loc): ?>
+                        <option value="<?= htmlspecialchars($loc['location_code']) ?>">
+                            <?= htmlspecialchars($loc['location_code']) ?> (<?= htmlspecialchars($loc['row_name']) ?>)
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+
+                <button type="button" class="btn btn-outline-secondary" onclick="resetFilters()">
+                    <i class="fas fa-sync-alt"></i> Reset
+                </button>
+            </div>
+
+            <!-- Category-Wise Cut Pieces Sections -->
+            <?php if (empty($groupedCutPieces)): ?>
+                <div class="cut-category-section text-center py-5 text-muted">
+                    <i class="fas fa-layer-group fa-3x mb-3 text-secondary" style="opacity: 0.4;"></i>
+                    <h6>No active cut pieces or open bundles in yard stock.</h6>
+                    <p style="font-size: 13px;">Off-cuts are logged automatically when sealed bundles are opened on invoices, or you can add them manually above.</p>
                 </div>
+            <?php else: ?>
+                <?php $catIdx = 0; foreach ($groupedCutPieces as $catName => $catGroup): $catIdx++; ?>
+                    <div class="cut-category-section">
+                        <div class="cut-category-banner" onclick="toggleCutCategory(<?= $catIdx ?>)">
+                            <div class="cut-cat-left">
+                                <i class="fas fa-cut"></i>
+                                <span><?= htmlspecialchars($catName) ?></span>
+                            </div>
+                            <div class="cut-cat-right">
+                                <span class="cat-pill"><?= $catGroup['total_pieces'] ?> Open Piece<?= $catGroup['total_pieces'] === 1 ? '' : 's' ?></span>
+                                <span class="cat-pill"><?= number_format($catGroup['total_meters'], 2) ?> m Total</span>
+                                <i class="fas fa-chevron-down" id="cutChevron-<?= $catIdx ?>"></i>
+                            </div>
+                        </div>
 
-                <!-- Filter Bar -->
-                <div class="filter-bar">
-                    <input type="text" id="tableSearch" class="form-control search-input" placeholder="Search by product, category, notes, or location...">
-                    
-                    <select id="locationFilter" class="form-select" style="max-width: 220px;">
-                        <option value="">All Yard Locations</option>
-                        <?php foreach ($locations as $loc): ?>
-                            <option value="<?= htmlspecialchars($loc['location_code']) ?>">
-                                <?= htmlspecialchars($loc['location_code']) ?> (<?= htmlspecialchars($loc['row_name']) ?>)
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-
-                    <button type="button" class="btn btn-outline-secondary" onclick="resetFilters()">
-                        <i class="fas fa-sync-alt"></i> Reset
-                    </button>
-                </div>
-
-                <!-- Data Table -->
-                <div class="table-responsive">
-                    <table class="table cut-table" id="cutPiecesTable">
-                        <thead>
-                            <tr>
-                                <th>#</th>
-                                <th>Product & Category</th>
-                                <th>Remnant Length</th>
-                                <th>Quantity</th>
-                                <th>Yard Location</th>
-                                <th>Origin / Notes</th>
-                                <th>Logged Date</th>
-                                <th class="text-end">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if ($listResult && $listResult->num_rows > 0): ?>
-                                <?php $index = 1; while ($row = $listResult->fetch_assoc()): 
+                        <div class="table-responsive" id="cutBody-<?= $catIdx ?>">
+                            <table class="table cut-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 48px;">#</th>
+                                        <th>Product &amp; Specs</th>
+                                        <th>Remaining Length</th>
+                                        <th>Quantity</th>
+                                        <th>Yard Location</th>
+                                        <th>Origin / Notes</th>
+                                        <th>Logged Date</th>
+                                        <th class="text-end">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                <?php $index = 1; foreach ($catGroup['items'] as $row): 
                                     $orig = (float)($row['original_length'] ?: 6.0);
                                     $rem = (float)$row['remaining_length'];
                                     $pct = $orig > 0 ? min(100, round(($rem / $orig) * 100)) : 100;
                                 ?>
-                                    <tr data-product="<?= strtolower(htmlspecialchars($row['product_name'] ?? '')) ?>"
-                                        data-category="<?= strtolower(htmlspecialchars($row['category_name'] ?? '')) ?>"
+                                    <tr class="cut-item-row"
+                                        data-product="<?= strtolower(htmlspecialchars($row['product_name'] ?? '')) ?>"
+                                        data-category="<?= strtolower(htmlspecialchars($catName)) ?>"
                                         data-location="<?= htmlspecialchars($row['location_code'] ?? '') ?>"
                                         data-notes="<?= strtolower(htmlspecialchars($row['notes'] ?? '')) ?>">
                                         <td><?= $index++ ?></td>
                                         <td>
-                                            <div style="font-weight: 600; color: #1E5AA8;">
+                                            <div style="font-weight: 700; color: #1E5AA8;">
                                                 <?= htmlspecialchars($row['product_name'] ?? 'Unknown Product') ?>
                                             </div>
-                                            <div style="font-size: 11px; color: #6c757d; margin-top: 2px;">
-                                                <?= htmlspecialchars($row['category_name'] ?? 'General') ?>
-                                                <?php if (!empty($row['subcategory_name'])): ?>
-                                                    &bull; <?= htmlspecialchars($row['subcategory_name']) ?>
-                                                <?php endif; ?>
+                                            <div style="font-size: 11.5px; color: #64748b; margin-top: 2px;">
+                                                <?= htmlspecialchars($row['subcategory_name'] ?: 'Standard') ?>
                                                 <?php if (!empty($row['brand_name'])): ?>
                                                     &bull; <span class="badge bg-light text-dark"><?= htmlspecialchars($row['brand_name']) ?></span>
                                                 <?php endif; ?>
@@ -387,14 +418,14 @@ if ($locResult) {
                                         <td>
                                             <div>
                                                 <strong style="color: #F97316; font-size: 14px;"><?= number_format($rem, 2) ?> m</strong>
-                                                <span style="font-size: 11px; color: #6c757d;">/ <?= number_format($orig, 2) ?> m</span>
+                                                <span style="font-size: 11px; color: #64748b;">/ <?= number_format($orig, 2) ?> m</span>
                                             </div>
-                                            <div class="progress-bar-container" title="<?= $pct ?>% remaining of standard length">
+                                            <div class="progress-bar-container" title="<?= $pct ?>% remaining">
                                                 <div class="progress-bar-fill" style="width: <?= $pct ?>%;"></div>
                                             </div>
                                         </td>
                                         <td>
-                                            <span class="badge bg-primary px-2 py-1" style="font-size: 13px;">
+                                            <span class="badge bg-primary px-2 py-1" style="font-size: 12.5px;">
                                                 <?= (int)$row['quantity'] ?> pcs
                                             </span>
                                         </td>
@@ -410,12 +441,12 @@ if ($locResult) {
                                             <?php endif; ?>
                                         </td>
                                         <td>
-                                            <span style="font-size: 12px; color: #4b5563;">
+                                            <span style="font-size: 12px; color: #475569;">
                                                 <?= htmlspecialchars($row['notes'] ?: 'No notes') ?>
                                             </span>
                                         </td>
                                         <td>
-                                            <span style="font-size: 12px; color: #6c757d;">
+                                            <span style="font-size: 12px; color: #64748b;">
                                                 <?= !empty($row['created_at']) ? date('d-m-Y', strtotime($row['created_at'])) : '-' ?>
                                             </span>
                                         </td>
@@ -436,20 +467,13 @@ if ($locResult) {
                                             </div>
                                         </td>
                                     </tr>
-                                <?php endwhile; ?>
-                            <?php else: ?>
-                                <tr>
-                                    <td colspan="8" class="text-center py-5 text-muted">
-                                        <i class="fas fa-layer-group fa-3x mb-3 text-secondary" style="opacity: 0.4;"></i>
-                                        <h6>No cut pieces currently recorded in yard stock.</h6>
-                                        <p style="font-size: 13px;">Off-cuts are logged automatically when quotations for running meter items are finalized, or you can add them manually above.</p>
-                                    </td>
-                                </tr>
-                            <?php endif; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
 
         </div>
     </div>
@@ -644,35 +668,55 @@ if ($locResult) {
 <script src="<?= $assets_path ?>js/script.js"></script>
 
 <script>
-// Filter table rows
+function toggleCutCategory(idx) {
+    const body = document.getElementById('cutBody-' + idx);
+    const icon = document.getElementById('cutChevron-' + idx);
+    if (!body) return;
+    if (body.style.display === 'none') {
+        body.style.display = '';
+        if (icon) icon.className = 'fas fa-chevron-down';
+    } else {
+        body.style.display = 'none';
+        if (icon) icon.className = 'fas fa-chevron-right';
+    }
+}
+
+// Filter across Category Sections
 $('#tableSearch, #locationFilter').on('input change', function() {
     const search = $('#tableSearch').val().toLowerCase().trim();
     const loc = $('#locationFilter').val().trim();
 
-    $('#cutPiecesTable tbody tr').each(function() {
-        const prod = $(this).attr('data-product') || '';
-        const cat = $(this).attr('data-category') || '';
-        const notes = $(this).attr('data-notes') || '';
-        const rowLoc = $(this).attr('data-location') || '';
+    $('.cut-category-section').each(function() {
+        const section = $(this);
+        let visibleCount = 0;
 
-        const matchSearch = !search || prod.includes(search) || cat.includes(search) || notes.includes(search) || rowLoc.toLowerCase().includes(search);
-        const matchLoc = !loc || rowLoc === loc;
+        section.find('tbody tr.cut-item-row').each(function() {
+            const prod = $(this).attr('data-product') || '';
+            const cat = $(this).attr('data-category') || '';
+            const notes = $(this).attr('data-notes') || '';
+            const rowLoc = $(this).attr('data-location') || '';
 
-        if (matchSearch && matchLoc) {
-            $(this).show();
-        } else {
-            $(this).hide();
-        }
+            const matchSearch = !search || prod.includes(search) || cat.includes(search) || notes.includes(search) || rowLoc.toLowerCase().includes(search);
+            const matchLoc = !loc || rowLoc === loc;
+
+            if (matchSearch && matchLoc) {
+                $(this).show();
+                visibleCount++;
+            } else {
+                $(this).hide();
+            }
+        });
+
+        section.toggle(visibleCount > 0);
     });
 });
 
 function resetFilters() {
     $('#tableSearch').val('');
     $('#locationFilter').val('');
-    $('#cutPiecesTable tbody tr').show();
+    $('.cut-category-section, .cut-item-row').show();
 }
 
-// Open Edit Modal
 function openEditModal(id, name, remLength, qty, loc, notes) {
     $('#editId').val(id);
     $('#editProductName').val(name);
@@ -683,7 +727,6 @@ function openEditModal(id, name, remLength, qty, loc, notes) {
     $('#editCutPieceModal').modal('show');
 }
 
-// Open Allocate Modal
 function openAllocateModal(id, name, remLength, maxQty) {
     $('#allocateId').val(id);
     $('#allocateProductName').text(name);
@@ -693,7 +736,6 @@ function openAllocateModal(id, name, remLength, maxQty) {
     $('#allocateCutPieceModal').modal('show');
 }
 
-// Open Scrap Modal
 function openScrapModal(id, name, remLength, qty) {
     $('#scrapId').val(id);
     $('#scrapProductName').text(name);
@@ -702,7 +744,6 @@ function openScrapModal(id, name, remLength, qty) {
     $('#scrapCutPieceModal').modal('show');
 }
 
-// Form Handlers
 $('#addCutPieceForm').on('submit', function(e) {
     e.preventDefault();
     $.post('/api/save_cut_piece.php', $(this).serialize(), function(res) {
@@ -712,9 +753,7 @@ $('#addCutPieceForm').on('submit', function(e) {
         } else {
             alert(res.message || 'Failed to save cut piece.');
         }
-    }, 'json').fail(function() {
-        alert('Network error occurred.');
-    });
+    }, 'json').fail(function() { alert('Network error occurred.'); });
 });
 
 $('#editCutPieceForm').on('submit', function(e) {
@@ -726,9 +765,7 @@ $('#editCutPieceForm').on('submit', function(e) {
         } else {
             alert(res.message || 'Failed to update cut piece.');
         }
-    }, 'json').fail(function() {
-        alert('Network error occurred.');
-    });
+    }, 'json').fail(function() { alert('Network error occurred.'); });
 });
 
 $('#allocateCutPieceForm').on('submit', function(e) {
@@ -740,9 +777,7 @@ $('#allocateCutPieceForm').on('submit', function(e) {
         } else {
             alert(res.message || 'Failed to allocate cut piece.');
         }
-    }, 'json').fail(function() {
-        alert('Network error occurred.');
-    });
+    }, 'json').fail(function() { alert('Network error occurred.'); });
 });
 
 $('#scrapCutPieceForm').on('submit', function(e) {
@@ -754,9 +789,7 @@ $('#scrapCutPieceForm').on('submit', function(e) {
         } else {
             alert(res.message || 'Failed to scrap cut piece.');
         }
-    }, 'json').fail(function() {
-        alert('Network error occurred.');
-    });
+    }, 'json').fail(function() { alert('Network error occurred.'); });
 });
 </script>
 </body>

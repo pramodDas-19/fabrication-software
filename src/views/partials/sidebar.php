@@ -625,38 +625,10 @@ $invoiceOpen  = in_array($current, ['create_invoice.php', 'invoice_list.php', 'i
       </div>
     </div>
 
-    <!-- Customers -->
-    <div class="sidebar-section">
-      <div class="sidebar-menu <?php echo $customerOpen ? 'open' : ''; ?>">
-        <button type="button" class="sidebar-menu-btn">
-          <div class="sidebar-menu-left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-              <circle cx="9" cy="8" r="3"/>
-              <path d="M3 20c0-3 2.5-5 6-5s6 2 6 5"/>
-              <path d="M16 11a3 3 0 1 0 0-6"/>
-              <path d="M17 15c2.5.3 4 2 4 5"/>
-            </svg>
-            <span>Customers</span>
-          </div>
-          <span class="sidebar-arrow">&#9656;</span>
-        </button>
-        <div class="sidebar-submenu">
-          <a href="<?= $view_path ?>customers/add_customer.php"
-             class="sidebar-link <?php echo lg_active('add_customer.php', $current); ?>">
-            Add Customer
-          </a>
-          <a href="<?= $view_path ?>customers/customer_list.php"
-             class="sidebar-link <?php echo lg_active('customer_list.php', $current); ?>">
-            Customer List
-          </a>
-        </div>
-      </div>
-    </div>
-
     <?php } ?>
 
     <!-- Inventory Manager Menu -->
-    <?php if ($role === 'inventory_manager') { ?>
+    <?php if (in_array(strtolower($role), ['inventory_manager', 'inventory'], true)) { ?>
 
     <!-- Purchases -->
     <div class="sidebar-section">
@@ -678,9 +650,64 @@ $invoiceOpen  = in_array($current, ['create_invoice.php', 'invoice_list.php', 'i
              class="sidebar-link <?php echo lg_active('purchase_entry.php', $current); ?>">
             Purchase Entry
           </a>
-          <a href="<?= $view_path ?>inventory/inventory.php"
-             class="sidebar-link <?php echo lg_active('inventory.php', $current); ?>">
-            Purchase History
+        </div>
+      </div>
+    </div>
+
+    <!-- Stock -->
+    <div class="sidebar-section">
+      <div class="sidebar-menu <?php echo $stockOpen ? 'open' : ''; ?>">
+        <button type="button" class="sidebar-menu-btn">
+          <div class="sidebar-menu-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M3 7L12 3l9 4-9 4-9-4z"/>
+              <path d="M3 12l9 4 9-4"/>
+              <path d="M3 17l9 4 9-4"/>
+            </svg>
+            <span>Stock</span>
+          </div>
+          <span class="sidebar-arrow">&#9656;</span>
+        </button>
+        <div class="sidebar-submenu">
+          <a href="<?= $view_path ?>inventory/warehouse_locations.php"
+             class="sidebar-link <?php echo lg_active('warehouse_locations.php', $current); ?>">
+            Warehouse Locations
+          </a>
+          <a href="<?= $view_path ?>inventory/stock_list.php"
+             class="sidebar-link <?php echo lg_active('stock_list.php', $current); ?>">
+            Stock List
+          </a>
+          <a href="<?= $view_path ?>inventory/cut_pieces.php"
+             class="sidebar-link <?php echo lg_active('cut_pieces.php', $current); ?>">
+            Cut-Pieces Yard
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Products -->
+    <div class="sidebar-section">
+      <div class="sidebar-menu <?php echo $productOpen ? 'open' : ''; ?>">
+        <button type="button" class="sidebar-menu-btn">
+          <div class="sidebar-menu-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <rect x="3" y="4" width="18" height="16" rx="2"/>
+              <path d="M8 9h8"/>
+              <path d="M8 14h5"/>
+            </svg>
+            <span>Products</span>
+          </div>
+          <span class="sidebar-arrow">&#9656;</span>
+        </button>
+
+        <div class="sidebar-submenu">
+          <a href="<?= $view_path ?>products/add_product.php"
+             class="sidebar-link <?php echo lg_active('add_product.php', $current); ?>">
+            Add Product
+          </a>
+          <a href="<?= $view_path ?>products/productlist.php"
+             class="sidebar-link <?php echo lg_active('productlist.php', $current); ?>">
+            Product List
           </a>
         </div>
       </div>
