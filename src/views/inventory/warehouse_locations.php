@@ -27,6 +27,36 @@ if ($gpcRes) {
     }
 }
 
+// Fetch product -> location & grid index for instant product search
+$productLocationIndex = [];
+$locProductsText = [];
+$gridProductsText = [];
+$gpIdxRes = $conn->query("
+    SELECT UPPER(pl.location_code) AS loc, UPPER(COALESCE(pl.grid_code, '')) AS grid, p.product_name, pl.quantity
+    FROM product_locations pl
+    INNER JOIN products p ON p.product_id = pl.product_id
+    WHERE pl.location_code IS NOT NULL AND pl.location_code != ''
+    ORDER BY p.product_name ASC
+");
+if ($gpIdxRes) {
+    while ($gp = $gpIdxRes->fetch_assoc()) {
+        $locKey = $gp['loc'];
+        $gridKey = $gp['grid'];
+        $pName = trim((string)$gp['product_name']);
+        $pQty = (float)$gp['quantity'];
+        $productLocationIndex[] = [
+            'name' => $pName,
+            'loc' => $locKey,
+            'grid' => $gridKey,
+            'qty' => $pQty,
+        ];
+        $locProductsText[$locKey][] = strtolower($pName);
+        if ($gridKey !== '') {
+            $gridProductsText[$locKey][$gridKey][] = strtolower($pName);
+        }
+    }
+}
+
 $gRes = $conn->query("SELECT * FROM warehouse_grids ORDER BY location_code ASC, id ASC");
 if ($gRes) {
     while ($g = $gRes->fetch_assoc()) {
@@ -331,7 +361,7 @@ if ($wlRes) {
 
     <!-- Filter Bar -->
     <div class="wl-filter-bar">
-        <input type="text" id="wlSearchInput" class="form-control search-input" placeholder="Search by location code, zone, or description...">
+        <input type="text" id="wlSearchInput" class="form-control search-input" placeholder="Search by product name, location code, grid, or zone...">
         <select id="wlStatusFilter" class="form-select" style="max-width: 200px;">
             <option value="">All Statuses</option>
             <option value="occupied">Occupied</option>
@@ -342,6 +372,7 @@ if ($wlRes) {
             <i class="fas fa-sync-alt"></i> Reset
         </button>
     </div>
+    <div id="wlProductMatches" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 14px; margin-bottom:16px;"></div>
 
     <!-- Zone-wise Location Cards -->
     <?php foreach ($zones as $zoneName => $locList): ?>
@@ -361,6 +392,7 @@ if ($wlRes) {
                          data-code="<?= strtolower($lc) ?>"
                          data-zone="<?= strtolower(htmlspecialchars($zoneName)) ?>"
                          data-desc="<?= strtolower(htmlspecialchars($loc['description'] ?? '')) ?>"
+                         data-products="<?= htmlspecialchars(implode(' | ', $locProductsText[strtoupper($loc['location_code'])] ?? [])) ?>"
                          data-status="<?= $st ?>"
                          onclick="openGridMapModal('<?= $lc ?>')">
                         <div>
@@ -384,8 +416,12 @@ if ($wlRes) {
                                     <span><?= number_format($loc['total_used']) ?> / <?= number_format($loc['total_capacity']) ?> (<?= $pct ?>%)</span>
                                 </div>
                                 <div class="mini-squares">
-                                    <?php foreach ($loc['grids'] as $g): ?>
-                                        <div class="mini-sq <?= $g['status'] ?>" title="<?= htmlspecialchars($g['grid_code']) ?>: <?= $g['used_units'] ?>/<?= $g['capacity'] ?>">
+                                    <?php foreach ($loc['grids'] as $g):
+                                        $gcUp = strtoupper($g['grid_code']);
+                                        $lcUp = strtoupper($loc['location_code']);
+                                        $gProds = implode(' | ', $gridProductsText[$lcUp][$gcUp] ?? []);
+                                    ?>
+                                        <div class="mini-sq <?= $g['status'] ?>" data-grid-code="<?= strtolower(htmlspecialchars($g['grid_code'])) ?>" data-products="<?= htmlspecialchars($gProds) ?>" title="<?= htmlspecialchars($g['grid_code']) ?>: <?= $g['used_units'] ?>/<?= $g['capacity'] ?>">
                                             <?= htmlspecialchars($g['grid_code']) ?>
                                             <small><?= (float)$g['used_units'] ?>/<?= (int)$g['capacity'] ?></small>
                                         </div>
@@ -545,15 +581,18 @@ if ($wlRes) {
 <script>
 let activeLocationData = null;
 let activeGridCode = null;
+const productLocationIndex = <?= json_encode($productLocationIndex, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 function escHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// Filters
+// Filters (supports product name, location code, grid code, zone, description)
 $('#wlSearchInput, #wlStatusFilter').on('input change', function() {
     const q = $('#wlSearchInput').val().toLowerCase().trim();
     const st = $('#wlStatusFilter').val().trim();
+
+    $('.mini-sq').css({ 'box-shadow': '', 'transform': '' });
 
     $('.zone-section').each(function() {
         let visible = 0;
@@ -561,9 +600,22 @@ $('#wlSearchInput, #wlStatusFilter').on('input change', function() {
             const code = $(this).attr('data-code') || '';
             const zone = $(this).attr('data-zone') || '';
             const desc = $(this).attr('data-desc') || '';
+            const prods = $(this).attr('data-products') || '';
             const cardSt = $(this).attr('data-status') || '';
 
-            const matchQ = !q || code.includes(q) || zone.includes(q) || desc.includes(q);
+            let gridMatch = false;
+            if (q) {
+                $(this).find('.mini-sq').each(function() {
+                    const gc = $(this).attr('data-grid-code') || '';
+                    const gp = $(this).attr('data-products') || '';
+                    if (gc.includes(q) || gp.includes(q)) {
+                        gridMatch = true;
+                        $(this).css({ 'box-shadow': '0 0 0 2.5px #1E5AA8', 'transform': 'scale(1.04)' });
+                    }
+                });
+            }
+
+            const matchQ = !q || code.includes(q) || zone.includes(q) || desc.includes(q) || prods.includes(q) || gridMatch;
             const matchSt = !st || cardSt === st;
 
             if (matchQ && matchSt) {
@@ -575,11 +627,31 @@ $('#wlSearchInput, #wlStatusFilter').on('input change', function() {
         });
         $(this).toggle(visible > 0);
     });
+
+    const matchBox = $('#wlProductMatches');
+    if (q.length >= 2) {
+        const matches = productLocationIndex.filter(it => it.name.toLowerCase().includes(q)).slice(0, 12);
+        if (matches.length > 0) {
+            const pills = matches.map(m =>
+                `<button type="button" class="btn btn-sm btn-light border text-start" style="font-size:12px;" onclick="openGridMapModal('${escHtml(m.loc)}')">
+                    <strong>${escHtml(m.name)}</strong> &rarr; <span class="text-primary fw-bold">${escHtml(m.loc)}${m.grid ? ' &middot; ' + escHtml(m.grid) : ''}</span>
+                    <span class="text-muted">(${m.qty} pcs)</span>
+                </button>`
+            ).join('');
+            matchBox.html(`<div class="d-flex flex-wrap align-items-center gap-2"><span class="fw-bold text-primary" style="font-size:12px;"><i class="fas fa-search me-1"></i> Product Matches:</span>${pills}</div>`).show();
+        } else {
+            matchBox.hide().empty();
+        }
+    } else {
+        matchBox.hide().empty();
+    }
 });
 
 function resetWlFilters() {
     $('#wlSearchInput').val('');
     $('#wlStatusFilter').val('');
+    $('.mini-sq').css({ 'box-shadow': '', 'transform': '' });
+    $('#wlProductMatches').hide().empty();
     $('.zone-section, .loc-big-card').show();
 }
 

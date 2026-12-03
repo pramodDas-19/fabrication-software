@@ -85,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Please include at least one material with a quantity greater than zero.');
         }
 
-        $discountAmount = $itemsSubtotal * ($discountPercent / 100);
+        $discountAmount = max(0, $discountPercent);
         $transportGst   = round($transportCharges * 0.18, 2);
         $grandTotal = $itemsSubtotal + $transportCharges + $transportGst - $discountAmount;
 
@@ -643,18 +643,18 @@ if ($existingItemsRes) {
                             </div>
                         </div>
 
-                        <!-- Discount (%) -->
+                        <!-- Discount (₹) -->
                         <div class="mb-3">
                             <label class="form-label" style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: #475569;">
-                                Discount (%)
+                                Discount (₹)
                             </label>
                             <div class="input-group input-group-sm">
-                                <input type="number" step="0.01" min="0" max="100" name="discount" id="discount" class="form-control text-end font-weight-bold" value="<?= (float)($quotation['discount_percent'] ?? 0) ?>">
-                                <span class="input-group-text bg-light font-weight-bold">%</span>
+                                <span class="input-group-text bg-light font-weight-bold">₹</span>
+                                <input type="number" step="any" min="0" name="discount" id="discount" class="form-control text-end font-weight-bold" value="<?= (float)($quotation['discount_percent'] ?? 0) ?>">
                             </div>
                             <div class="d-flex justify-content-between text-muted mt-1" style="font-size: 11px;">
                                 <span>Discount Amount:</span>
-                                <span class="text-danger">- ₹ <span id="discountAmt"><?= number_format((float)($quotation['total_amount'] ?? 0) * ((float)($quotation['discount_percent'] ?? 0) / 100), 2) ?></span></span>
+                                <span class="text-danger">- ₹ <span id="discountAmt"><?= number_format((float)($quotation['discount_percent'] ?? 0), 2) ?></span></span>
                             </div>
                         </div>
 
@@ -923,6 +923,12 @@ function recalcRow(row) {
     let subtotal = finalPrice * qty;
     if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
         subtotal = finalPrice * qty * weight;
+    } else if (mode === 'per_foot') {
+        const selOpt = row.find('.product_select option:selected');
+        const szTxt = String(selOpt.data('size') || selOpt.text() || '');
+        const ftMatch = szTxt.match(/(\d+(?:\.\d+)?)\s*ft/i);
+        const sizeFt = ftMatch ? parseFloat(ftMatch[1]) : 0;
+        if (sizeFt > 0) subtotal = finalPrice * qty * sizeFt;
     }
     row.find('.subtotal').val(subtotal.toFixed(2));
 
@@ -943,9 +949,7 @@ function recalcAll() {
 
     const transport = parseFloat($('#transport_charges').val()) || 0;
     const transportGst = Math.round(transport * 0.18 * 100) / 100;
-    const discountPercent = parseFloat($('#discount').val()) || 0;
-
-    const discountAmt = subtotalSum * (discountPercent / 100);
+    const discountAmt = Math.max(0, parseFloat($('#discount').val()) || 0);
     const grandTotal = subtotalSum + transport + transportGst - discountAmt;
 
     $('#itemsSubtotal').text(subtotalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));

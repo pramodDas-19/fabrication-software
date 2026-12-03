@@ -1082,7 +1082,11 @@ function addLineItem() {
 
     const totalWeight = weightPerPiece > 0 ? (qty * weightPerPiece) : 0;
     const isWeightBased = (prod.mode === 'per_kg' || prod.mode === 'weight_x_cost' || prod.mode === 'Weight x Cost');
-    const totalCost = (isWeightBased && totalWeight > 0) ? (totalWeight * rate) : (qty * rate);
+    const sizeFtMatch = String((prod.size || '') + ' ' + (prod.name || '')).match(/(\d+(?:\.\d+)?)\s*ft/i);
+    const sizeFt = sizeFtMatch ? parseFloat(sizeFtMatch[1]) : 0;
+    const totalCost = (isWeightBased && totalWeight > 0)
+        ? (totalWeight * rate)
+        : ((prod.mode === 'per_foot' && sizeFt > 0) ? (qty * sizeFt * rate) : (qty * rate));
 
     let lengthLabel = '';
     if (isLengthClassifiedCategory(catName)) {
@@ -1140,6 +1144,15 @@ function removeLineItem(idx) {
     updateAutoInvoiceTotal();
 }
 
+function moveLineItem(idx, dir) {
+    const target = idx + dir;
+    if (target < 0 || target >= purchaseItems.length) return;
+    const tmp = purchaseItems[idx];
+    purchaseItems[idx] = purchaseItems[target];
+    purchaseItems[target] = tmp;
+    renderItemsTable();
+}
+
 function renderItemsTable() {
     const tbody = document.getElementById('itemsTableBody');
     document.getElementById('itemsCount').textContent = purchaseItems.length;
@@ -1149,7 +1162,15 @@ function renderItemsTable() {
     } else {
         tbody.innerHTML = purchaseItems.map((item, idx) => `
             <tr>
-                <td>${idx + 1}</td>
+                <td>
+                    <div class="d-flex align-items-center gap-1">
+                        <span>${idx + 1}</span>
+                        <div class="btn-group-vertical btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1" style="font-size:10px; line-height:1.1;" onclick="moveLineItem(${idx}, -1)" title="Move Up" ${idx === 0 ? 'disabled' : ''}>&#9650;</button>
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1" style="font-size:10px; line-height:1.1;" onclick="moveLineItem(${idx}, 1)" title="Move Down" ${idx === purchaseItems.length - 1 ? 'disabled' : ''}>&#9660;</button>
+                        </div>
+                    </div>
+                </td>
                 <td><strong>${escapeHtml(item.product_name)}</strong>${item.length_label ? ` <span class="badge bg-info text-dark" style="font-size:11px;">${escapeHtml(item.length_label)}</span>` : ''}</td>
                 <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
                 <td><strong>${item.quantity}</strong></td>

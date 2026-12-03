@@ -364,12 +364,20 @@ function recalcBundleAllocation() {
         $('#bmAllocRemainder').text('0.0 m');
         $('#bmCalculatedTotal').text(totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
+        const isQuotationCtx = ($('#quotationForm').length > 0 || window.location.pathname.toLowerCase().indexOf('quotation') !== -1);
         if (requestedVal <= 0) {
             $('#bmValidationAlert').hide();
             $('#bmApplyBtn').prop('disabled', true);
         } else if (requestedVal > currentBundleData.sealed_bundles) {
-            $('#bmValidationAlert').text(`Only ${currentBundleData.sealed_bundles} sealed bundle(s) available in stock.`).show();
-            $('#bmApplyBtn').prop('disabled', true);
+            if (isQuotationCtx) {
+                $('#bmValidationAlert').removeClass('alert-danger').addClass('alert-warning')
+                    .text(`Note: Only ${currentBundleData.sealed_bundles} sealed bundle(s) in stock (allowed for Quotation).`).show();
+                $('#bmApplyBtn').prop('disabled', false);
+            } else {
+                $('#bmValidationAlert').removeClass('alert-warning').addClass('alert-danger')
+                    .text(`Only ${currentBundleData.sealed_bundles} sealed bundle(s) available in stock.`).show();
+                $('#bmApplyBtn').prop('disabled', true);
+            }
         } else {
             $('#bmValidationAlert').hide();
             $('#bmApplyBtn').prop('disabled', false);
@@ -451,11 +459,18 @@ function recalcBundleAllocation() {
             validationMsg = `Short by ${remainingNeeded.toFixed(1)} m! Reduce Customer Needs, select another open bundle, or check "Open New Sealed Bundle" above.`;
             $('#bmApplyBtn').prop('disabled', true);
         } else {
+            const isQuotationCtx = ($('#quotationForm').length > 0 || window.location.pathname.toLowerCase().indexOf('quotation') !== -1);
             freshBundlesOpened = Math.ceil(remainingNeeded / stdLen);
-            if (freshBundlesOpened > currentBundleData.sealed_bundles) {
+            if (freshBundlesOpened > currentBundleData.sealed_bundles && !isQuotationCtx) {
                 validationMsg = `Need ${freshBundlesOpened} sealed bundle(s), but only ${currentBundleData.sealed_bundles} available in stock.`;
                 $('#bmApplyBtn').prop('disabled', true);
             } else {
+                if (freshBundlesOpened > currentBundleData.sealed_bundles && isQuotationCtx) {
+                    validationMsg = `Note: Need ${freshBundlesOpened} sealed bundle(s), only ${currentBundleData.sealed_bundles} in stock (allowed for Quotation).`;
+                    $('#bmValidationAlert').removeClass('alert-danger').addClass('alert-warning');
+                } else {
+                    $('#bmValidationAlert').removeClass('alert-warning').addClass('alert-danger');
+                }
                 const totalFreshMetersOpened = freshBundlesOpened * stdLen;
                 takenFromFresh = remainingNeeded;
                 remainderInYard = totalFreshMetersOpened - takenFromFresh;

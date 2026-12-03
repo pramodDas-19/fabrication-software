@@ -417,9 +417,13 @@ if ($products_res) {
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
-                                    <i class="fas fa-trash-alt"></i>
-                                </button>
+                                <div class="d-flex align-items-center gap-1">
+                                    <button type="button" class="btn btn-outline-secondary move_row_up" title="Move Up" style="border-radius: 6px; padding: 6px 8px; height: 38px;"><i class="fas fa-arrow-up"></i></button>
+                                    <button type="button" class="btn btn-outline-secondary move_row_down" title="Move Down" style="border-radius: 6px; padding: 6px 8px; height: 38px;"><i class="fas fa-arrow-down"></i></button>
+                                    <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
+                                        <i class="fas fa-trash-alt"></i>
+                                    </button>
+                                </div>
                             </div>
 
                             <!-- Row 1 Meta: Chips, Badges & Allocator Button -->
@@ -528,9 +532,9 @@ if ($products_res) {
                         <div class="summary-line align-items-center">
                             <div class="d-flex align-items-center gap-2">
                                 <span>Discount</span>
-                                <div class="input-group input-group-sm" style="width: 80px;">
-                                    <input type="number" name="discount" id="discount" class="form-control form-control-sm" step="0.5" value="0" style="padding: 2px 6px;">
-                                    <span class="input-group-text" style="padding: 2px 6px;">%</span>
+                                <div class="input-group input-group-sm" style="width: 110px;">
+                                    <span class="input-group-text" style="padding: 2px 6px;">₹</span>
+                                    <input type="number" name="discount" id="discount" class="form-control form-control-sm" min="0" step="any" value="0" style="padding: 2px 6px;">
                                 </div>
                             </div>
                             <strong style="color: #c0392b;">- ₹ <span id="discountAmt">0.00</span></strong>
@@ -862,6 +866,12 @@ function recalcRow(row) {
     let subtotal = finalPrice * qty;
     if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
         subtotal = finalPrice * qty * weight;
+    } else if (mode === 'per_foot') {
+        const selOpt = row.find('.product_select option:selected');
+        const szTxt = String(selOpt.data('size') || selOpt.text() || '');
+        const ftMatch = szTxt.match(/(\d+(?:\.\d+)?)\s*ft/i);
+        const sizeFt = ftMatch ? parseFloat(ftMatch[1]) : 0;
+        if (sizeFt > 0) subtotal = finalPrice * qty * sizeFt;
     }
     row.find('.subtotal').val(subtotal.toFixed(2));
 
@@ -884,9 +894,7 @@ function recalcAll() {
 
     const transportAmt = parseFloat($('#transport_charges').val()) || 0;
     const transportGst = Math.round(transportAmt * 0.18 * 100) / 100;
-    const discountPercent = parseFloat($('#discount').val()) || 0;
-
-    const discountAmt = subtotalSum * (discountPercent / 100);
+    const discountAmt = Math.max(0, parseFloat($('#discount').val()) || 0);
     const grandTotal = subtotalSum + transportAmt + transportGst - discountAmt;
 
     $('#itemsSubtotal').text(subtotalSum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -927,6 +935,27 @@ $(document).on('click', '.remove_row', function () {
     } else {
         alert('Quotation must contain at least one line item.');
     }
+});
+
+// Move Row Up / Down
+$(document).on('click', '.move_row_up, .move_row_down', function () {
+    const row = $(this).closest('.product_row');
+    const isUp = $(this).hasClass('move_row_up');
+    const sibling = isUp ? row.prev('.product_row') : row.next('.product_row');
+    if (!sibling.length) return;
+
+    const sel = row.find('select.product_select');
+    const val = sel.val();
+    if (sel.hasClass('select2-hidden-accessible')) {
+        sel.select2('destroy');
+    }
+    if (isUp) {
+        sibling.before(row);
+    } else {
+        sibling.after(row);
+    }
+    sel.val(val);
+    initProductSelect2(row);
 });
 
 // Form Submit Validation

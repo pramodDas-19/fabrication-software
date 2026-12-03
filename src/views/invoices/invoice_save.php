@@ -88,9 +88,15 @@ try {
 
         $length_label = trim((string)($_POST['length_label'][$i] ?? ''));
         $item_description = trim((string)($_POST['item_description'][$i] ?? ''));
+        $fallbackAmount = $qty * $final_price;
+        if ((strtolower($mode) === 'weight_x_cost' || strtolower($mode) === 'weight x cost') && $weight > 0) {
+            $fallbackAmount = $qty * $final_price * $weight;
+        } elseif (strtolower($mode) === 'per_foot' && preg_match('/(\d+(?:\.\d+)?)\s*ft/i', $size . ' ' . ($prod['product_name'] ?? ''), $fm)) {
+            $fallbackAmount = $qty * $final_price * (float)$fm[1];
+        }
         $amount = (isset($_POST['subtotal'][$i]) && $_POST['subtotal'][$i] !== '' && floatval($_POST['subtotal'][$i]) > 0)
             ? floatval($_POST['subtotal'][$i])
-            : ((strtolower($mode) === 'weight_x_cost' || strtolower($mode) === 'weight x cost') && $weight > 0 ? ($qty * $final_price * $weight) : ($qty * $final_price));
+            : $fallbackAmount;
 
         $items[] = [
             'product_id'       => $product_id,
@@ -118,7 +124,7 @@ try {
         $items_subtotal += $item['amount'];
     }
 
-    $discount_amount = $items_subtotal * ($discount / 100);
+    $discount_amount = max(0, (float)$discount);
     $transport_gst   = round($transport_charges * 0.18, 2);
     $grand_total     = $items_subtotal + $transport_charges + $transport_gst - $discount_amount;
 

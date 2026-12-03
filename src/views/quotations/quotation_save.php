@@ -142,7 +142,7 @@ try {
     }
 
     $margin_amount   = $items_subtotal * ($margin / 100);
-    $discount_amount = $items_subtotal * ($discount / 100);
+    $discount_amount = max(0, (float)$discount);
     $transport_gst   = round($transport_charges * 0.18, 2);
     $grand_total     = $items_subtotal + $transport_charges + $transport_gst + $margin_amount - $discount_amount;
 

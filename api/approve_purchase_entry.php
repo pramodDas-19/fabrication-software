@@ -83,7 +83,7 @@ if ($action === 'approve') {
     }
 
     // Fetch existing items from DB
-    $itemsRes = $conn->query("SELECT pi.*, p.product_name, p.calculation_mode, p.rate AS old_rate, p.quantity AS old_stock 
+    $itemsRes = $conn->query("SELECT pi.*, p.product_name, p.calculation_mode, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.rate AS old_rate, p.quantity AS old_stock 
         FROM purchase_items pi 
         LEFT JOIN products p ON p.product_id = pi.product_id 
         WHERE pi.purchase_invoice_id = $invoiceId OR pi.invoice_id = $invoiceId");
@@ -133,6 +133,10 @@ if ($action === 'approve') {
             $productId = (int)$item['product_id'];
             $calcMode  = $item['calculation_mode'] ?? $item['mode'] ?? 'per_piece';
             $isWeightBased = in_array($calcMode, ['per_kg', 'weight_x_cost', 'Weight x Cost'], true);
+            $sizeFt = 0.0;
+            if (preg_match('/(\d+(?:\.\d+)?)\s*ft/i', ($item['standard_size'] ?? '') . ' ' . ($item['product_name'] ?? ''), $fm)) {
+                $sizeFt = (float)$fm[1];
+            }
 
             // Parse existing additional_info
             $storageLocation = 'UNASSIGNED';
@@ -175,6 +179,8 @@ if ($action === 'approve') {
                 // Recalculate line total from edited rate, weight, and quantity
                 if ($isWeightBased && $totalWeight > 0) {
                     $lineTotal = round($totalWeight * $rate, 2);
+                } elseif ($calcMode === 'per_foot' && $sizeFt > 0) {
+                    $lineTotal = round($quantity * $sizeFt * $rate, 2);
                 } else {
                     $lineTotal = round($quantity * $rate, 2);
                 }
@@ -193,9 +199,13 @@ if ($action === 'approve') {
                               WHERE id = $itemId");
             } else {
                 if ($lineTotal <= 0) {
-                    $lineTotal = ($isWeightBased && $totalWeight > 0)
-                        ? round($totalWeight * $rate, 2)
-                        : round($quantity * $rate, 2);
+                    if ($isWeightBased && $totalWeight > 0) {
+                        $lineTotal = round($totalWeight * $rate, 2);
+                    } elseif ($calcMode === 'per_foot' && $sizeFt > 0) {
+                        $lineTotal = round($quantity * $sizeFt * $rate, 2);
+                    } else {
+                        $lineTotal = round($quantity * $rate, 2);
+                    }
                 }
             }
 

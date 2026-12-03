@@ -123,10 +123,14 @@ if (!empty($pidList)) {
     }
 }
 
-$sealedBundles = (float)($bundleProd['quantity'] ?? ($p['calculation_mode'] === 'per_bundle' ? $p['quantity'] : 0));
+$sealedBundles = (float)($bundleProd['quantity'] ?? ($p['quantity'] ?? 0));
 $sealedMeters = $sealedBundles * $stdLength;
 
-$bundleRate = (float)($bundleProd['rate'] ?? ($p['calculation_mode'] === 'per_bundle' ? $p['rate'] : ($meterProd['rate'] ? $meterProd['rate'] * $stdLength : 0)));
+$descBundleRate = 0.0;
+if (!empty($p['description']) && preg_match('/Bundle Price:\s*₹?\s*([0-9,]+(?:\.\d+)?)/i', $p['description'], $bm)) {
+    $descBundleRate = (float)str_replace(',', '', $bm[1]);
+}
+$bundleRate = (float)($bundleProd['rate'] ?? ($p['calculation_mode'] === 'per_bundle' ? $p['rate'] : ($descBundleRate > 0 ? $descBundleRate : ($meterProd['rate'] ? $meterProd['rate'] * $stdLength : 0))));
 $meterRate = (float)($meterProd['rate'] ?? ($p['calculation_mode'] === 'per_meter' ? $p['rate'] : ($bundleRate > 0 ? round($bundleRate / $stdLength, 2) : 0)));
 
 echo json_encode([

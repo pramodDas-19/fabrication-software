@@ -78,7 +78,7 @@ if ($isUnlocked) {
     function getInvoiceItems($conn, $invId) {
         $invId = (int)$invId;
         $items = [];
-        $res = $conn->query("SELECT it.*, p.product_name, p.calculation_mode, c.category_name AS category, s.subcategory_name AS subcategory 
+        $res = $conn->query("SELECT it.*, p.product_name, p.calculation_mode, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, c.category_name AS category, s.subcategory_name AS subcategory 
                              FROM purchase_items it 
                              LEFT JOIN products p ON p.product_id = it.product_id 
                              LEFT JOIN categories c ON c.category_id = p.category_id
@@ -874,9 +874,9 @@ if ($isUnlocked) {
                                     <th style="width: 40px;">#</th>
                                     <th>Product & Category</th>
                                     <th style="width: 110px;">Qty</th>
-                                    <th style="width: 130px;">Total Weight (kg)</th>
-                                    <th style="width: 140px;">Unit Price (₹)</th>
-                                    <th style="width: 130px;">Line Total (₹)</th>
+                                    <th style="width: 130px;">Unit Weight (kg)</th>
+                                    <th style="width: 140px;">Unit Rate (₹)</th>
+                                    <th style="width: 130px;">Unit Price (₹)</th>
                                     <th style="width: 160px;">Location</th>
                                 </tr>
                             </thead>
@@ -1014,6 +1014,10 @@ if ($isUnlocked && !empty($pendingInvoices)) {
             $pLoc = is_array($pInfo) ? ($pInfo['storage_location'] ?? 'UNASSIGNED') : 'UNASSIGNED';
             $pGrid = is_array($pInfo) ? ($pInfo['storage_grid'] ?? '') : '';
             $pLength = is_array($pInfo) ? ($pInfo['length_label'] ?? '') : '';
+            $pSizeFt = 0.0;
+            if (preg_match('/(\d+(?:\.\d+)?)\s*ft/i', ($pit['standard_size'] ?? '') . ' ' . ($pit['product_name'] ?? ''), $fm)) {
+                $pSizeFt = (float)$fm[1];
+            }
             $formattedItems[] = [
                 'item_id' => (int)$pit['id'],
                 'product_id' => (int)$pit['product_id'],
@@ -1021,6 +1025,7 @@ if ($isUnlocked && !empty($pendingInvoices)) {
                 'category' => $pit['category'] ?: 'General',
                 'calculation_mode' => $pit['calculation_mode'] ?? $pit['mode'] ?? 'per_piece',
                 'length_label' => $pLength,
+                'size_ft' => $pSizeFt,
                 'quantity' => (float)$pit['quantity'],
                 'weight' => (float)($pit['weight'] ?? 0),
                 'rate' => (float)$pit['rate'],
@@ -1086,6 +1091,29 @@ function escHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function moveReviewRow(btn, dir) {
+    const tr = btn.closest('tr');
+    const tbody = tr.parentNode;
+    if (dir < 0 && tr.previousElementSibling) {
+        tbody.insertBefore(tr, tr.previousElementSibling);
+    } else if (dir > 0 && tr.nextElementSibling) {
+        tbody.insertBefore(tr.nextElementSibling, tr);
+    }
+    renumberReviewRows();
+}
+
+function renumberReviewRows() {
+    const rows = document.querySelectorAll('#reviewItemsBody tr');
+    rows.forEach((tr, i) => {
+        const numEl = tr.querySelector('.rev-row-num');
+        if (numEl) numEl.textContent = i + 1;
+        const upBtn = tr.querySelector('.rev-move-up');
+        const downBtn = tr.querySelector('.rev-move-down');
+        if (upBtn) upBtn.disabled = (i === 0);
+        if (downBtn) downBtn.disabled = (i === rows.length - 1);
+    });
+}
+
 function openApprovalReviewModal(invId) {
     const inv = pendingInvoicesMap[invId];
     if (!inv) {
@@ -1108,8 +1136,16 @@ function openApprovalReviewModal(invId) {
         const unassignedOpt = `<option value="UNASSIGNED" ${(!it.location || it.location === 'UNASSIGNED') ? 'selected' : ''}>UNASSIGNED</option>`;
 
         return `
-            <tr data-item-id="${it.item_id}" data-mode="${escHtml(it.calculation_mode)}">
-                <td>${idx + 1}</td>
+            <tr data-item-id="${it.item_id}" data-mode="${escHtml(it.calculation_mode)}" data-size-ft="${it.size_ft || 0}">
+                <td>
+                    <div class="d-flex align-items-center gap-1">
+                        <span class="rev-row-num fw-bold">${idx + 1}</span>
+                        <div class="btn-group-vertical btn-group-sm" role="group">
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1 rev-move-up" style="font-size:10px; line-height:1.1;" onclick="moveReviewRow(this, -1)" title="Move Up" ${idx === 0 ? 'disabled' : ''}>&#9650;</button>
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1 rev-move-down" style="font-size:10px; line-height:1.1;" onclick="moveReviewRow(this, 1)" title="Move Down" ${idx === inv.items.length - 1 ? 'disabled' : ''}>&#9660;</button>
+                        </div>
+                    </div>
+                </td>
                 <td>
                     <strong>${escHtml(it.product_name)}</strong>
                     <div class="text-muted" style="font-size:11px;">${escHtml(it.category)} &middot; Mode: ${escHtml(it.calculation_mode)}</div>
@@ -1119,7 +1155,7 @@ function openApprovalReviewModal(invId) {
                     <input type="number" step="0.01" min="0.01" class="form-control form-control-sm rev-qty" value="${it.quantity}" oninput="recalculateReviewTotals()">
                 </td>
                 <td>
-                    <input type="number" step="0.01" min="0" class="form-control form-control-sm rev-weight" value="${it.weight}" oninput="recalculateReviewTotals()">
+                    <input type="number" step="0.001" min="0" class="form-control form-control-sm rev-weight" value="${(it.quantity > 0 && it.weight > 0) ? parseFloat((it.weight / it.quantity).toFixed(3)) : 0}" oninput="recalculateReviewTotals()">
                 </td>
                 <td>
                     <input type="number" step="0.01" min="0" class="form-control form-control-sm rev-rate" value="${it.rate}" oninput="recalculateReviewTotals()">
@@ -1154,16 +1190,23 @@ function recalculateReviewTotals() {
 
     document.querySelectorAll('#reviewItemsBody tr').forEach(tr => {
         const mode = tr.getAttribute('data-mode') || 'per_piece';
+        const sizeFt = parseFloat(tr.getAttribute('data-size-ft')) || 0;
         const isWeightBased = (mode === 'per_kg' || mode === 'weight_x_cost' || mode === 'Weight x Cost');
         const qty = parseFloat(tr.querySelector('.rev-qty').value) || 0;
-        const wt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
+        const unitWt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
         const rate = parseFloat(tr.querySelector('.rev-rate').value) || 0;
 
-        const lineTotal = (isWeightBased && wt > 0) ? (wt * rate) : (qty * rate);
-        tr.querySelector('.rev-line-total').textContent = '₹' + lineTotal.toFixed(2);
+        let unitPrice = rate;
+        if (isWeightBased && unitWt > 0) {
+            unitPrice = unitWt * rate;
+        } else if (mode === 'per_foot' && sizeFt > 0) {
+            unitPrice = sizeFt * rate;
+        }
+        const lineTotal = qty * unitPrice;
+        tr.querySelector('.rev-line-total').textContent = '₹' + unitPrice.toFixed(2);
 
         sumQty += qty;
-        sumWeight += wt;
+        sumWeight += (qty * unitWt);
         sumGrand += lineTotal;
     });
 
@@ -1189,7 +1232,8 @@ function submitApprovedReview() {
     document.querySelectorAll('#reviewItemsBody tr').forEach(tr => {
         const itemId = parseInt(tr.getAttribute('data-item-id'), 10);
         const qty = parseFloat(tr.querySelector('.rev-qty').value) || 0;
-        const wt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
+        const unitWt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
+        const wt = qty * unitWt;
         const rate = parseFloat(tr.querySelector('.rev-rate').value) || 0;
         const loc = tr.querySelector('.rev-loc').value;
         const grid = tr.querySelector('.rev-grid') ? tr.querySelector('.rev-grid').value : '';

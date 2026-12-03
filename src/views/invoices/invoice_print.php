@@ -212,8 +212,8 @@ $items = $conn->query("
             <?php endif; ?>
             <?php if ((float)$inv['discount_percent'] > 0): ?>
             <div class="total-row" style="color: #dc2626;">
-                <span>Discount (-<?= (float)$inv['discount_percent'] ?>%):</span>
-                <strong>- ₹ <?= number_format((float)$inv['total_amount'] * ((float)$inv['discount_percent'] / 100), 2) ?></strong>
+                <span>Discount:</span>
+                <strong>- ₹ <?= number_format((float)$inv['discount_percent'], 2) ?></strong>
             </div>
             <?php endif; ?>
             <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">

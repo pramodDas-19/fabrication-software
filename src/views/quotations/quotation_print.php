@@ -194,8 +194,7 @@ $items = $conn->query("
             <?php
             $logistics = (float)($q['transport_charges'] ?? 0);
             $logisticsGst = round($logistics * 0.18, 2);
-            $discountPct = (float)($q['discount_percent'] ?? 0);
-            $discountAmt = $subtotal * ($discountPct / 100);
+            $discountAmt = (float)($q['discount_percent'] ?? 0);
             $grand = (float)($q['grand_total'] ?? ($subtotal + $logistics + $logisticsGst - $discountAmt));
             $otherDiff = $grand - ($subtotal + $logistics + $logisticsGst - $discountAmt);
             $taxInclusive18 = $grand * 0.18;
@@ -212,7 +211,7 @@ $items = $conn->query("
             <?php endif; ?>
             <?php if ($discountAmt > 0): ?>
             <div class="total-row">
-                <span>Discount <?= $discountPct > 0 ? '(' . number_format($discountPct, 1) . '%)' : '' ?>:</span>
+                <span>Discount:</span>
                 <span style="color: #dc2626;">- ₹<?= number_format($discountAmt, 2) ?></span>
             </div>
             <?php endif; ?>
