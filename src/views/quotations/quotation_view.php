@@ -30,12 +30,36 @@ $q = $sql->fetch_assoc();
 $item_sql = $conn->query("
 SELECT
 qi.*,
-p.product_name
+p.product_name,
+p.rate AS current_prod_rate,
+pls.rate AS current_len_rate
 FROM quotation_items qi
 LEFT JOIN products p
 ON qi.product_id=p.product_id
+LEFT JOIN product_length_stock pls
+ON pls.product_id=qi.product_id AND pls.length_label=qi.length_label AND qi.length_label != ''
 WHERE qi.quotation_id='$quotation_id'
 ");
+
+$qtnItems = [];
+$priceChangedItems = [];
+$isConvertedQtn = (strtolower($q['status'] ?? '') === 'converted');
+if ($item_sql) {
+    while ($r = $item_sql->fetch_assoc()) {
+        $qtnItems[] = $r;
+        if (!$isConvertedQtn) {
+            $quotedRate = (float)($r['base_price'] ?? $r['rate'] ?? 0);
+            $liveRate = ((float)($r['current_len_rate'] ?? 0) > 0) ? (float)$r['current_len_rate'] : (float)($r['current_prod_rate'] ?? 0);
+            if (abs($liveRate - $quotedRate) > 0.01) {
+                $priceChangedItems[] = [
+                    'name' => $r['product_name'] . (!empty($r['length_label']) ? ' (' . $r['length_label'] . ')' : ''),
+                    'old' => $quotedRate,
+                    'new' => $liveRate,
+                ];
+            }
+        }
+    }
+}
 ?>
 
 <!DOCTYPE html>
@@ -145,8 +169,25 @@ Back
 </div>
 </div>
 
+<?php if (!empty($priceChangedItems)): ?>
+<div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4" style="border-left: 5px solid #f59e0b; border-radius: 10px;">
+    <div>
+        <strong style="color: #92400e;"><i class="fas fa-exclamation-triangle me-1"></i> Price Updated Alert:</strong>
+        <span style="font-size: 13px; color: #78350f;">Product rate(s) have changed since this quotation was created:</span>
+        <ul class="mb-0 mt-1" style="font-size: 12.5px; color: #78350f;">
+            <?php foreach ($priceChangedItems as $pci): ?>
+                <li><strong><?= htmlspecialchars($pci['name']) ?></strong>: Quoted ₹<?= number_format($pci['old'], 2) ?> &rarr; Current <strong>₹<?= number_format($pci['new'], 2) ?></strong></li>
+            <?php endforeach; ?>
+        </ul>
+    </div>
+    <button type="button" class="btn btn-warning fw-bold" id="updateQtnPricesBtn" onclick="updateViewQuotationPrices(<?= (int)$quotation_id ?>, this)">
+        <i class="fas fa-sync-alt me-1"></i> Update Quotation to Latest Prices
+    </button>
+</div>
+<?php endif; ?>
+
 <div class="products-panel">
-<div class="section-heading"><h5>Products & Pricing</h5><span><?php echo $item_sql ? $item_sql->num_rows : 0; ?> line items</span></div>
+<div class="section-heading"><h5>Products & Pricing</h5><span><?php echo count($qtnItems); ?> line items</span></div>
 <div class="table-responsive">
 
 <table class="table quotation-table">
@@ -181,7 +222,7 @@ Back
 
 $i=1;
 
-while($row = $item_sql ? $item_sql->fetch_assoc() : null)
+foreach ($qtnItems as $row)
 {
 
 echo "<tr>
@@ -253,5 +294,33 @@ $taxInclusive18 = $grand * 0.18;
 
 <script src="../../../public/assets/js/script.js"></script>
 
+<script>
+function updateViewQuotationPrices(qtnId, btn) {
+    if (!confirm('Update all line items in this quotation to the latest product prices?')) return;
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Updating...';
+    fetch('/api/update_quotation_prices.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'quotation_id=' + encodeURIComponent(qtnId)
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (res.status === 'success') {
+            location.reload();
+        } else {
+            alert(res.message || 'Failed to update prices.');
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    })
+    .catch(() => {
+        alert('Network error.');
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    });
+}
+</script>
 </body>
 </html>

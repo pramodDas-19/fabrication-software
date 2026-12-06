@@ -23,6 +23,7 @@ $stock_sql = "
         p.description AS product_description,
         p.calculation_mode,
         p.quantity AS remaining_stock,
+        COALESCE(p.stock_threshold, 50) AS stock_threshold,
         p.rate,
         p.location_code,
         p.grid_code,
@@ -37,7 +38,7 @@ $stock_sql = "
     LEFT JOIN warehouse_locations wl ON UPPER(wl.location_code) = UPPER(p.location_code)
     LEFT JOIN warehouse_grids wg ON UPPER(wg.location_code) = UPPER(p.location_code) AND UPPER(wg.grid_code) = UPPER(p.grid_code)
     LEFT JOIN stock_logs sl ON sl.product_id = p.product_id
-    GROUP BY p.product_id, p.product_name, p.description, p.calculation_mode, p.quantity, p.rate, p.location_code, p.grid_code, p.brand_name, c.category_name, wg.capacity, wg.used_units, wl.capacity, wl.used_units
+    GROUP BY p.product_id, p.product_name, p.description, p.calculation_mode, p.quantity, p.stock_threshold, p.rate, p.location_code, p.grid_code, p.brand_name, c.category_name, wg.capacity, wg.used_units, wl.capacity, wl.used_units
     ORDER BY c.category_name ASC, p.product_name ASC
 ";
 $stock_result = $conn->query($stock_sql);
@@ -323,13 +324,13 @@ if ($categories_res) {
         }
     }
 
-    // 2. Low Stock Products (quantity <= 10)
+    // 2. Low Stock Products (quantity <= stock_threshold)
     $lowStockList = [];
     $lsRes = $conn->query("
-        SELECT p.product_id, p.product_name, p.quantity, p.rate, p.location_code, p.grid_code, c.category_name
+        SELECT p.product_id, p.product_name, p.quantity, COALESCE(p.stock_threshold, 50) AS stock_threshold, p.rate, p.location_code, p.grid_code, c.category_name
         FROM products p
         LEFT JOIN categories c ON c.category_id = p.category_id
-        WHERE p.quantity <= 10
+        WHERE COALESCE(p.quantity, 0) <= COALESCE(p.stock_threshold, 50)
         ORDER BY p.quantity ASC, p.product_name ASC
     ");
     if ($lsRes) {
@@ -457,7 +458,7 @@ if ($categories_res) {
                                 <th>Mode</th>
                                 <th>Location</th>
                                 <th>Capacity</th>
-                                <th>Used</th>
+                                <th>Threshold</th>
                                 <th>Remaining Stock</th>
                                 <?php if (!$isInventoryRole): ?>
                                 <th>Current Unit Price</th>
@@ -467,11 +468,12 @@ if ($categories_res) {
                         </thead>
                         <tbody>
                         <?php $rowNum = 1; foreach ($catGroup['items'] as $row): 
-                            $remStock = (float)$row['remaining_stock'];
-                            $dedStock = (float)$row['deducted_stock'];
-                            $hasLoc   = !empty($row['location_code']);
-                            $locCap   = ($hasLoc && $row['loc_capacity'] !== null) ? number_format((int)$row['loc_capacity']) : '—';
-                            $locUsed  = ($hasLoc && $row['loc_used'] !== null) ? number_format((int)$row['loc_used']) : '—';
+                            $remStock  = (float)$row['remaining_stock'];
+                            $threshold = (int)($row['stock_threshold'] ?? 50);
+                            $isLow     = ($remStock <= $threshold);
+                            $dedStock  = (float)$row['deducted_stock'];
+                            $hasLoc    = !empty($row['location_code']);
+                            $locCap    = ($hasLoc && $row['loc_capacity'] !== null) ? number_format((int)$row['loc_capacity']) : '—';
                         ?>
                             <tr class="stock-item-row"
                                 data-product="<?= strtolower(htmlspecialchars($row['product_name'] ?? '')) ?>"
@@ -479,7 +481,7 @@ if ($categories_res) {
                                 data-category="<?= strtolower(htmlspecialchars($catName)) ?>"
                                 data-location="<?= strtolower(htmlspecialchars($row['location_code'] ?? '')) ?>"
                                 data-stock="<?= $remStock > 0 ? 'in_stock' : 'out_of_stock' ?>"
-                                data-low-stock="<?= $remStock <= 10 ? '1' : '0' ?>">
+                                data-low-stock="<?= $isLow ? '1' : '0' ?>">
                                 <td><?= $rowNum++ ?></td>
                                 <td>
                                     <div class="prod-title-cell"><?= htmlspecialchars($row['product_name'] ?? '') ?></div>
@@ -496,7 +498,14 @@ if ($categories_res) {
                                     <?php endif; ?>
                                 </td>
                                 <td class="cap-used-val"><?= $locCap ?></td>
-                                <td class="cap-used-val"><?= $locUsed ?></td>
+                                <td>
+                                    <input type="number" min="0" class="form-control form-control-sm threshold-input"
+                                           value="<?= $threshold ?>"
+                                           data-product-id="<?= (int)$row['product_id'] ?>"
+                                           data-rem-stock="<?= $remStock ?>"
+                                           style="width: 78px; font-weight: 700; text-align: center;"
+                                           title="Edit minimum stock threshold (alerts red when Remaining Stock <= Threshold)">
+                                </td>
                                 <td>
                                     <?php
                                     $pid = (int)$row['product_id'];
@@ -507,17 +516,22 @@ if ($categories_res) {
                                             <?php foreach ($lenRows as $lr):
                                                 $lQty = (float)$lr['quantity'];
                                             ?>
-                                                <span class="badge <?= $lQty > 0 ? 'bg-success' : 'bg-danger' ?> px-2 py-1" style="font-size: 11.5px;">
+                                                <span class="badge <?= ($lQty > 0 && !$isLow) ? 'bg-success' : 'bg-danger' ?> px-2 py-1" style="font-size: 11.5px;">
                                                     <?= htmlspecialchars($lr['length_label']) ?> &mdash; <?= number_format($lQty) ?> pcs
                                                 </span>
                                             <?php endforeach; ?>
                                         </div>
-                                        <span class="deducted-subtext">Total: <?= number_format($remStock) ?> pcs &middot; Deducted: -<?= number_format($dedStock) ?></span>
+                                        <span class="deducted-subtext">
+                                            <span class="main-stock-badge badge <?= $isLow ? 'bg-danger' : 'bg-success' ?>" style="font-size:10.5px;">Total: <?= number_format($remStock) ?> pcs</span>
+                                            &middot; Deducted: -<?= number_format($dedStock) ?>
+                                        </span>
                                     <?php else: ?>
-                                        <span class="badge <?= $remStock > 0 ? 'bg-success' : 'bg-danger' ?> px-2 py-1" style="font-size: 12.5px;">
+                                        <span class="main-stock-badge badge <?= $isLow ? 'bg-danger' : 'bg-success' ?> px-2 py-1" style="font-size: 12.5px;">
                                             <?= number_format($remStock) ?> pcs
                                         </span>
-                                        <span class="deducted-subtext">Deducted: -<?= number_format($dedStock) ?></span>
+                                        <span class="deducted-subtext">
+                                            <?= $isLow ? '<strong class="text-danger">Below Threshold</strong> &middot; ' : '' ?>Deducted: -<?= number_format($dedStock) ?>
+                                        </span>
                                     <?php endif; ?>
                                 </td>
                                 <?php if (!$isInventoryRole): ?>
@@ -592,7 +606,7 @@ if ($categories_res) {
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content" style="border-radius: 14px; overflow: hidden;">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="fas fa-exclamation-triangle me-2"></i> Low Stock Products (&le; 10 Units)</h5>
+                <h5 class="modal-title"><i class="fas fa-exclamation-triangle me-2"></i> Low Stock Products (&le; Threshold)</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body" style="padding: 18px; background: #f8fafc;">
@@ -603,6 +617,7 @@ if ($categories_res) {
                                 <th class="px-3 py-2">Product</th>
                                 <th class="px-3 py-2">Category</th>
                                 <th class="px-3 py-2">Location &middot; Grid</th>
+                                <th class="px-3 py-2">Threshold</th>
                                 <th class="px-3 py-2">Remaining</th>
                                 <?php if (!$isInventoryRole): ?>
                                 <th class="px-3 py-2">Unit Price</th>
@@ -611,13 +626,14 @@ if ($categories_res) {
                         </thead>
                         <tbody>
                         <?php if (empty($lowStockList)): ?>
-                            <tr><td colspan="<?= $isInventoryRole ? 4 : 5 ?>" class="text-center text-muted py-4">All products are well stocked (&gt; 10 units).</td></tr>
+                            <tr><td colspan="<?= $isInventoryRole ? 5 : 6 ?>" class="text-center text-muted py-4">All products are above their threshold.</td></tr>
                         <?php else: foreach ($lowStockList as $ls): ?>
                             <tr>
                                 <td class="px-3 py-2 fw-bold text-primary"><?= htmlspecialchars($ls['product_name']) ?></td>
                                 <td class="px-3 py-2 text-muted"><?= htmlspecialchars($ls['category_name'] ?? 'General') ?></td>
                                 <td class="px-3 py-2"><?= !empty($ls['location_code']) ? htmlspecialchars($ls['location_code'] . (!empty($ls['grid_code']) ? ' · ' . $ls['grid_code'] : '')) : 'Unassigned' ?></td>
-                                <td class="px-3 py-2"><span class="badge <?= (float)$ls['quantity'] <= 0 ? 'bg-danger' : 'bg-warning text-dark' ?>"><?= (float)$ls['quantity'] ?> pcs</span></td>
+                                <td class="px-3 py-2 fw-semibold"><?= (int)$ls['stock_threshold'] ?> pcs</td>
+                                <td class="px-3 py-2"><span class="badge bg-danger"><?= (float)$ls['quantity'] ?> pcs</span></td>
                                 <?php if (!$isInventoryRole): ?>
                                 <td class="px-3 py-2 fw-semibold">₹<?= number_format((float)$ls['rate'], 2) ?></td>
                                 <?php endif; ?>
@@ -1054,6 +1070,30 @@ $('#adjustStockForm').on('submit', function(e) {
         }
     }, 'json').fail(function() {
         alert('Network error occurred.');
+    });
+});
+// Inline Threshold Update
+$(document).on('change', '.threshold-input', function() {
+    const input = $(this);
+    const pid = parseInt(input.data('product-id'), 10);
+    const remStock = parseFloat(input.data('rem-stock')) || 0;
+    const threshold = Math.max(0, parseInt(input.val(), 10) || 0);
+    input.val(threshold);
+
+    $.post('/api/update_product_threshold.php', { product_id: pid, threshold: threshold }, function(res) {
+        if (res.status === 'success') {
+            const tr = input.closest('tr');
+            const isLow = remStock <= threshold;
+            tr.attr('data-low-stock', isLow ? '1' : '0');
+            const badge = tr.find('.main-stock-badge');
+            badge.removeClass('bg-success bg-danger').addClass(isLow ? 'bg-danger' : 'bg-success');
+            input.css('border-color', '#10b981');
+            setTimeout(() => input.css('border-color', ''), 1200);
+        } else {
+            alert(res.message || 'Failed to update threshold.');
+        }
+    }, 'json').fail(function() {
+        alert('Network error while saving threshold.');
     });
 });
 </script>

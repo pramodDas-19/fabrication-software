@@ -75,6 +75,19 @@ function ensureLengthStockSchema($conn): void {
             }
         }
     }
+
+    // Ensure stock_threshold exists on products (default 50)
+    $pColsRes = @$conn->query("PRAGMA table_info(products)");
+    $pCols = [];
+    if ($pColsRes) {
+        while ($c = $pColsRes->fetch_assoc()) {
+            $pCols[] = $c['name'] ?? '';
+        }
+    }
+    if (!in_array('stock_threshold', $pCols, true)) {
+        @$conn->query("ALTER TABLE products ADD COLUMN stock_threshold INTEGER DEFAULT 50");
+        @$conn->query("UPDATE products SET stock_threshold = 50 WHERE stock_threshold IS NULL");
+    }
 }
 
 /**

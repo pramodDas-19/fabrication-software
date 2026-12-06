@@ -30,7 +30,7 @@ if ($isInventoryRole) {
     $invTotalGrids = (int)($gridData['total'] ?? 0);
     $invEmptyGrids = (int)($gridData['empty_grids'] ?? 0);
 
-    $resLow = $conn->query("SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(quantity, 0) <= 10");
+    $resLow = $conn->query("SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(quantity, 0) <= COALESCE(stock_threshold, 50)");
     $lowData = $resLow ? $resLow->fetch_assoc() : ['cnt' => 0];
     $invLowStockCount = (int)($lowData['cnt'] ?? 0);
 
@@ -930,7 +930,7 @@ if (!$isInventoryRole) {
             <span class="pipeline-hero-unit">SKUs</span>
           </div>
           <div class="pipeline-footer">
-            <span>Threshold (&le; 10 units)</span>
+            <span>At or below Threshold</span>
             <span class="pipeline-amount-value">Check Stock List</span>
           </div>
         </a>

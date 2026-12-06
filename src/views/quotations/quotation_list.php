@@ -1,8 +1,10 @@
 <?php
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/length_stock_helper.php';
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
+ensureLengthStockSchema($conn);
 
 if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     echo "Unauthorized access.";
@@ -25,7 +27,16 @@ $sql = "SELECT
           (SELECT qf.followup_date FROM quotation_followups qf WHERE qf.quotation_id = q.id ORDER BY qf.followup_date DESC LIMIT 1) AS followup_date,
           COALESCE(q.grand_total, 0) AS grand_total,
           COALESCE(u.email, 'Admin') AS created_by_name,
-          (SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count
+          (SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count,
+          (
+            SELECT COUNT(*)
+            FROM quotation_items qi
+            INNER JOIN products p ON p.product_id = qi.product_id
+            LEFT JOIN product_length_stock pls ON pls.product_id = qi.product_id AND pls.length_label = qi.length_label AND qi.length_label != ''
+            WHERE qi.quotation_id = q.id
+              AND LOWER(COALESCE(q.status, 'draft')) != 'converted'
+              AND ABS(COALESCE(NULLIF(pls.rate, 0), p.rate, 0) - COALESCE(qi.base_price, qi.rate, 0)) > 0.01
+          ) AS price_changed_count
         FROM quotations q
         LEFT JOIN customers c ON c.id = q.customer_id
         LEFT JOIN users u ON u.id = q.created_by
@@ -418,6 +429,14 @@ if ($res) {
               <span style="font-weight: 600; color: #475569;">Quotation Value:</span>
               <span class="qtn-grand-total">₹ <?= number_format($grandTotal, 2) ?></span>
             </div>
+            <?php if ((int)($q['price_changed_count'] ?? 0) > 0 && $status !== 'converted'): ?>
+              <div class="mt-2 p-2 rounded d-flex align-items-center justify-content-between" style="background: #fef3c7; border: 1px solid #f59e0b; font-size: 11.5px;">
+                <span class="fw-bold text-warning-emphasis" style="color: #92400e;"><i class="fas fa-exclamation-triangle me-1"></i> Price Updated (<?= (int)$q['price_changed_count'] ?> item<?= (int)$q['price_changed_count'] > 1 ? 's' : '' ?>)</span>
+                <button type="button" class="btn btn-warning btn-sm py-0 px-2 fw-bold" style="font-size: 11px;" onclick="updateQuotationPrices(<?= $qtnId ?>, this)">
+                  <i class="fas fa-sync-alt me-1"></i> Update Prices
+                </button>
+              </div>
+            <?php endif; ?>
           </div>
         </div>
 
@@ -455,32 +474,29 @@ if ($res) {
 <div id="quotationTableView" style="display: none;">
   <div class="card border-0 shadow-sm" style="border-radius: 12px;">
     <div class="card-body p-0">
-      <div class="table-responsive">
-        <table class="table quotation-table mb-0">
+      <div class="table-responsive" style="overflow-x: auto;">
+        <table class="table quotation-table mb-0" style="font-size: 13px;">
           <thead>
             <tr>
-              <th style="padding-left: 20px;">Quotation #</th>
-              <th>Customer / Party</th>
-              <th>Company</th>
-              <th>Phone</th>
-              <th>Date</th>
-              <th>Created By</th>
+              <th style="padding-left: 16px;">Quotation #</th>
+              <th>Customer</th>
+              <th>Created</th>
               <th>Items</th>
               <th>Status</th>
               <th>Grand Total</th>
-              <th style="text-align: right; padding-right: 20px;">Action</th>
+              <th style="text-align: right; padding-right: 16px;">Action</th>
             </tr>
           </thead>
           <tbody id="qtnTableBody">
             <?php foreach ($quotations as $q):
               $qtnId = (int)$q['quotation_id'];
-              $qtnCode = 'QTN-' . str_pad($qtnId, 4, '0', STR_PAD_LEFT);
+              $qtnCode = !empty($q['quotation_number']) ? htmlspecialchars($q['quotation_number']) : ('QTN-' . str_pad($qtnId, 4, '0', STR_PAD_LEFT));
               $status = strtolower($q['status'] ?? 'draft');
               $isFinal = ($status === 'final' || $status === 'converted');
               $searchData = strtolower($qtnCode . ' ' . ($q['client_name'] ?? '') . ' ' . ($q['company'] ?? '') . ' ' . ($q['phone'] ?? '') . ' ' . $status);
             ?>
             <tr data-search="<?= htmlspecialchars($searchData) ?>" data-status="<?= $status ?>">
-              <td style="padding-left: 20px;">
+              <td style="padding-left: 16px; white-space: nowrap;">
                 <a href="quotation_view.php?id=<?= $qtnId ?>" class="qtn-number-badge">
                   <i class="fas fa-file-invoice"></i> <?= $qtnCode ?>
                 </a>
@@ -489,16 +505,26 @@ if ($res) {
                 <a href="quotation_view.php?id=<?= $qtnId ?>" class="fw-bold text-dark text-decoration-none">
                   <?= htmlspecialchars($q['client_name'] ?? 'Walk-in Customer') ?>
                 </a>
+                <?php if (!empty($q['company']) || !empty($q['phone'])): ?>
+                  <div class="text-muted" style="font-size: 11.5px;">
+                    <?= htmlspecialchars(trim(($q['company'] ?? '') . (!empty($q['company']) && !empty($q['phone']) ? ' · ' : '') . ($q['phone'] ?? ''))) ?>
+                  </div>
+                <?php endif; ?>
               </td>
-              <td><?= htmlspecialchars($q['company'] ?? '-') ?></td>
-              <td><?= htmlspecialchars($q['phone'] ?? '-') ?></td>
-              <td><?= date('d-m-Y', strtotime($q['created_at'])) ?></td>
-              <td><?= htmlspecialchars($q['created_by_name'] ?? '-') ?></td>
+              <td style="white-space: nowrap;">
+                <div><?= date('d-m-Y', strtotime($q['created_at'])) ?></div>
+                <div class="text-muted" style="font-size: 11px;"><?= htmlspecialchars($q['created_by_name'] ?? '-') ?></div>
+              </td>
               <td><span class="badge bg-light text-dark border"><?= (int)($q['item_count'] ?? 0) ?> items</span></td>
               <td>
                 <span class="qtn-status-pill <?= $isFinal ? 'status-final' : 'status-draft' ?>">
                   <?= $status === 'converted' ? 'Converted' : ($isFinal ? 'Final' : 'Draft') ?>
                 </span>
+                <?php if ((int)($q['price_changed_count'] ?? 0) > 0 && $status !== 'converted'): ?>
+                  <div class="mt-1">
+                    <span class="badge bg-warning text-dark" style="font-size: 10px;"><i class="fas fa-exclamation-triangle me-1"></i>Price Updated</span>
+                  </div>
+                <?php endif; ?>
               </td>
               <td><strong class="text-success" style="font-size: 15px;">₹ <?= number_format((float)$q['grand_total'], 2) ?></strong></td>
               <td style="text-align: right; padding-right: 16px; white-space: nowrap;">
@@ -519,6 +545,11 @@ if ($res) {
                       </a>
                     <?php endif; ?>
                   </div>
+                  <?php if (in_array($role, ['admin', 'sales'], true) && (int)($q['price_changed_count'] ?? 0) > 0 && $status !== 'converted'): ?>
+                    <button type="button" onclick="updateQuotationPrices(<?= $qtnId ?>, this)" class="btn btn-sm btn-warning fw-semibold d-inline-flex align-items-center justify-content-center gap-1" style="font-size: 11.5px; padding: 4px 10px; border-radius: 6px; width: 100%;" title="Update to latest product prices">
+                      <i class="fas fa-sync-alt"></i> Update Prices
+                    </button>
+                  <?php endif; ?>
                   <?php if (in_array($role, ['admin', 'sales'], true) && !$isFinal): ?>
                     <a href="quotation_convert_to_invoice.php?id=<?= $qtnId ?>" onclick="return confirm('Convert <?= $qtnCode ?> to an invoice? This will deduct stock and cannot be undone.')" class="btn btn-sm btn-success fw-semibold d-inline-flex align-items-center justify-content-center gap-1" style="font-size: 11.5px; padding: 4px 10px; border-radius: 6px; width: 100%;" title="Convert to Invoice">
                       <i class="fas fa-file-invoice-dollar"></i> Convert to Invoice
@@ -610,6 +641,34 @@ document.addEventListener('DOMContentLoaded', function() {
   searchInput.addEventListener('input', applyFilters);
   statusFilter.addEventListener('change', applyFilters);
 });
+
+function updateQuotationPrices(qtnId, btn) {
+  if (!confirm('Update this quotation to the latest product prices?')) return;
+  const origHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
+
+  fetch('/api/update_quotation_prices.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'quotation_id=' + encodeURIComponent(qtnId)
+  })
+  .then(r => r.json())
+  .then(res => {
+    if (res.status === 'success') {
+      location.reload();
+    } else {
+      alert(res.message || 'Failed to update quotation prices.');
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  })
+  .catch(() => {
+    alert('Network error while updating prices.');
+    btn.disabled = false;
+    btn.innerHTML = origHtml;
+  });
+}
 </script>
 
 </body>

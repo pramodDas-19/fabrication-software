@@ -153,9 +153,12 @@ if ($products_res) {
 
 // Fetch Existing Line Items
 $existingItemsRes = $conn->query("
-    SELECT qi.*, p.product_name, p.brand_name, p.weight AS prod_weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode AS prod_mode, p.rate AS prod_rate, p.location_code, COALESCE(p.quantity, 0) AS stock
+    SELECT qi.*, p.product_name, p.brand_name, p.weight AS prod_weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode AS prod_mode, p.rate AS prod_rate, p.location_code, COALESCE(p.quantity, 0) AS stock,
+           COALESCE(NULLIF(pls.rate, 0), p.rate, 0) AS live_rate,
+           COALESCE(NULLIF(pls.weight_per_piece, 0), p.weight, 0) AS live_weight
     FROM quotation_items qi
     LEFT JOIN products p ON qi.product_id = p.product_id
+    LEFT JOIN product_length_stock pls ON pls.product_id = qi.product_id AND pls.length_label = qi.length_label AND qi.length_label != ''
     WHERE qi.quotation_id = $quotationId
     ORDER BY qi.id ASC
 ");
@@ -505,6 +508,22 @@ if ($existingItemsRes) {
                                             <i class="fas fa-map-marker-alt"></i> Yard: <?= htmlspecialchars($rowLoc) ?>
                                             <?= $rowWeight > 0 ? " &middot; {$rowWeight} kg/pc" : '' ?>
                                         </span>
+                                        <?php
+                                            $liveRate = (float)($it['live_rate'] ?? $rowBase);
+                                            $liveWeight = (float)preg_replace('/[^0-9.]/', '', (string)($it['live_weight'] ?? $rowWeight));
+                                            if (abs($liveRate - $rowBase) > 0.01):
+                                        ?>
+                                            <span class="badge bg-warning text-dark price-alert-badge d-inline-flex align-items-center gap-1" style="font-size: 11px; padding: 4px 8px;">
+                                                <i class="fas fa-exclamation-triangle"></i>
+                                                Price Updated: ₹<?= number_format($rowBase, 2) ?> &rarr; ₹<?= number_format($liveRate, 2) ?>
+                                                <button type="button" class="btn btn-dark btn-sm py-0 px-2 ms-1 apply-latest-price-btn"
+                                                        data-latest-rate="<?= $liveRate ?>"
+                                                        data-latest-weight="<?= $liveWeight ?>"
+                                                        style="font-size: 10.5px;">
+                                                    Update This Price
+                                                </button>
+                                            </span>
+                                        <?php endif; ?>
                                         <input type="hidden" class="stock_display" value="<?= $rowStock ?>">
                                     </div>
 
@@ -961,11 +980,29 @@ function recalcAll() {
 
 $('#transport_charges, #discount').on('input', recalcAll);
 
+// Per-row "Update This Price" button in Edit Quotation
+$(document).on('click', '.apply-latest-price-btn', function () {
+    const btn = $(this);
+    const row = btn.closest('.product_row');
+    const latestRate = parseFloat(btn.data('latest-rate')) || 0;
+    const latestWeight = parseFloat(btn.data('latest-weight')) || 0;
+    const adj = parseFloat(row.find('.adjustment').val()) || 0;
+
+    row.find('.base_price').val(latestRate.toFixed(2));
+    row.find('.final_price').val((latestRate + adj).toFixed(2));
+    if (latestWeight > 0) {
+        row.data('weight', latestWeight);
+    }
+    btn.closest('.price-alert-badge').fadeOut(150, function () { $(this).remove(); });
+    recalcRow(row);
+});
+
 // Add Row
 $('#add_product').click(function () {
     let row = $('.product_row:first').clone();
     row.find('input').val('');
     row.find('.adjustment').val('0');
+    row.find('.price-alert-badge').remove();
     row.find('.bundle-alloc-btn').remove();
     row.find('.bundle-alloc-badge').remove();
     row.find('.bundle_allocation_input').remove();

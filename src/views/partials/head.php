@@ -47,6 +47,7 @@ if (!isset($assets_path)) {
 <link rel="stylesheet" href="<?= $assets_path ?>plugins/icons/feather/feather.css">
 
 <link rel="stylesheet" href="<?= $assets_path ?>css/style.css">
+<link rel="stylesheet" href="<?= $assets_path ?>css/responsive.css">
 <style>
 @keyframes autoHideLoader {
   0%, 80% { opacity: 1; visibility: visible; }

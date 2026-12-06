@@ -810,5 +810,43 @@ document.addEventListener("DOMContentLoaded", function () {
       menu.classList.toggle("open");
     });
   });
+
+  // Mobile & Tablet Sidebar Drawer Toggle
+  const sidebarEl = document.getElementById("sidebar") || document.querySelector(".sidebar");
+  const mobileBtn = document.getElementById("mobile_btn");
+  let backdrop = document.querySelector(".sidebar-backdrop");
+  if (!backdrop) {
+    backdrop = document.createElement("div");
+    backdrop.className = "sidebar-backdrop";
+    document.body.appendChild(backdrop);
+  }
+
+  function closeMobileSidebar() {
+    if (sidebarEl) sidebarEl.classList.remove("mobile-open");
+    backdrop.classList.remove("show");
+  }
+
+  if (mobileBtn && sidebarEl) {
+    mobileBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const willOpen = !sidebarEl.classList.contains("mobile-open");
+      sidebarEl.classList.toggle("mobile-open", willOpen);
+      backdrop.classList.toggle("show", willOpen);
+    });
+  }
+
+  backdrop.addEventListener("click", closeMobileSidebar);
+
+  // Close drawer when clicking a navigation link on small screens
+  if (sidebarEl) {
+    sidebarEl.querySelectorAll("a.sidebar-link").forEach(link => {
+      link.addEventListener("click", function () {
+        if (window.innerWidth < 992) {
+          closeMobileSidebar();
+        }
+      });
+    });
+  }
 });
 </script>

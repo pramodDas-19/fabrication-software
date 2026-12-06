@@ -1,0 +1,323 @@
+/* ==========================================================================
+   Om Sai Fabrication Software - Global Mobile & Tablet Responsive Stylesheet
+   Breakpoints:
+     - Tablet & Small Laptop: <= 991.98px
+     - Mobile Landscape / Small Tablet: <= 767.98px
+     - Mobile Portrait: <= 575.98px
+   ========================================================================== */
+
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.table-responsive,
+.items-table-wrap,
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+.select2-container {
+  max-width: 100% !important;
+}
+
+/* Mobile Sidebar Backdrop */
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(2px);
+  z-index: 1040;
+}
+.sidebar-backdrop.show {
+  display: block;
+}
+
+/* ==========================================================================
+   TABLET & BELOW (<= 991.98px)
+   ========================================================================== */
+@media (max-width: 991.98px) {
+  .sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 260px !important;
+    z-index: 1050 !important;
+    transform: translateX(-100%) !important;
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    margin-left: 0 !important;
+  }
+
+  .sidebar.mobile-open {
+    transform: translateX(0) !important;
+    box-shadow: 8px 0 30px rgba(15, 23, 42, 0.35) !important;
+  }
+
+  .header {
+    left: 0 !important;
+    padding: 0 16px !important;
+  }
+
+  #mobile_btn.mobile_btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: #F1F5F9;
+    border: 1px solid #E2E8F0;
+    cursor: pointer;
+  }
+
+  .page-wrapper {
+    margin-left: 0 !important;
+    padding-top: 60px !important;
+    width: 100% !important;
+  }
+
+  .content {
+    padding: 16px !important;
+  }
+
+  /* Dashboard Grids */
+  .dashboard-container {
+    padding: 18px !important;
+  }
+  .dashboard-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+  .pipeline-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 14px !important;
+  }
+  .middle-grid,
+  .tables-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Quotation & Invoice View Grids */
+  .quotation-meta {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 14px !important;
+  }
+  .quotation-card-header {
+    flex-direction: column !important;
+    gap: 14px !important;
+    padding: 20px !important;
+  }
+  .quotation-card-body {
+    padding: 20px !important;
+  }
+  .customer-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Warehouse Locations & Stock List */
+  .wl-kpi-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+  .locations-card-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+/* ==========================================================================
+   SMALL TABLET & LARGE PHONE (<= 767.98px)
+   ========================================================================== */
+@media (max-width: 767.98px) {
+  .page-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .page-header .page-btn,
+  .page-header .d-flex {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Card & Filter Grids */
+  .qtn-grid,
+  .inv-grid,
+  .prod-grid,
+  .products-grid,
+  .quotations-grid,
+  .invoices-grid,
+  .locations-card-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .filter-bar,
+  .wl-filter-bar,
+  .sl-filter-bar,
+  .products-filter-bar,
+  .toolbar-filters {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .modal-grid-board {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Bundle Meter Modal Mobile */
+  #bundleMeterModal .modal-dialog {
+    max-width: 98vw !important;
+    margin: 8px auto !important;
+  }
+  #bundleMeterModal .modal-header,
+  #bundleMeterModal .modal-body {
+    padding: 14px !important;
+  }
+  #bundleMeterModal .d-flex.justify-content-between {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .wl-filter-bar,
+  .filter-bar,
+  .sl-filter-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .wl-filter-bar .form-select,
+  .wl-filter-bar .form-control,
+  .sl-filter-bar .form-select,
+  .sl-filter-bar .form-control {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  /* Purchase Entry Forms */
+  .form-row {
+    grid-template-columns: 1fr !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  .stepper {
+    overflow-x: auto;
+    gap: 10px !important;
+    padding-bottom: 6px;
+  }
+
+  /* Approval Review Modal Table */
+  #approvalReviewModal .modal-dialog {
+    max-width: 98vw !important;
+    margin: 8px auto !important;
+  }
+  #reviewItemsBody input.form-control-sm,
+  #reviewItemsBody select.form-select-sm {
+    min-width: 82px !important;
+  }
+
+  /* Quotation / Invoice Product Rows */
+  .product_row .d-flex.align-items-center.gap-2.mb-2 {
+    flex-wrap: wrap !important;
+  }
+  .product_row .d-flex.align-items-center.gap-2.mb-2 > .flex-grow-1 {
+    min-width: 100% !important;
+  }
+  .product_row .length_select {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .customer-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .modal-dialog {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+  }
+}
+
+/* ==========================================================================
+   MOBILE PORTRAIT (<= 575.98px)
+   ========================================================================== */
+@media (max-width: 575.98px) {
+  .header {
+    padding: 0 10px !important;
+  }
+  .header-brand-tag {
+    font-size: 11.5px !important;
+    gap: 6px !important;
+  }
+  .header-brand-tag span:last-child {
+    max-width: 155px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .header-right-actions {
+    gap: 8px !important;
+  }
+  .header-logout-btn {
+    padding: 7px 10px !important;
+  }
+  .header-logout-btn span {
+    display: none;
+  }
+
+  /* Notification Dropdown on Small Phones */
+  .notif-dropdown {
+    position: fixed !important;
+    top: 62px !important;
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+
+  .content,
+  .dashboard-container {
+    padding: 12px !important;
+  }
+
+  .pipeline-grid,
+  .wl-kpi-grid,
+  .stock-summary,
+  .kpi-summary {
+    grid-template-columns: 1fr !important;
+  }
+
+  .modal-grid-board {
+    grid-template-columns: 1fr !important;
+  }
+
+  .category-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .quotation-meta {
+    grid-template-columns: 1fr !important;
+  }
+
+  .quotation-card-body {
+    padding: 14px !important;
+  }
+
+  .quote-card,
+  .inv-card {
+    padding: 14px !important;
+  }
+
+  .btn,
+  .form-control,
+  .form-select {
+    font-size: 14px;
+  }
+}
