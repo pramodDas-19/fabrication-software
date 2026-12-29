@@ -23,7 +23,9 @@ if (!isset($assets_path)) {
 ?>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="description" content="POS - Bootstrap Admin Template">
 <meta name="keywords" content="admin, estimates, bootstrap, business, corporate, creative, invoice, html5, responsive, Projects">
 <meta name="author" content="Dreamguys - Bootstrap Admin Template">
@@ -124,6 +126,26 @@ if (!isset($assets_path)) {
 }
 @keyframes pt-loader-spin{
   to { transform:translate(-50%,-50%) rotate(360deg); }
+}
+/* Global Modal Close Button Fix (overrides theme white-circle conflict) */
+.modal .modal-header .btn-close,
+.modal .modal-header .btn-close.btn-close-white {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%230f172a'%3e%3cpath d='M.293.293a1 1 0 0 1 1.414 0L8 6.586 14.293.293a1 1 0 1 1 1.414 1.414L9.414 8l6.293 6.293a1 1 0 0 1-1.414 1.414L8 9.414l-6.293 6.293a1 1 0 0 1-1.414-1.414L6.586 8 .293 1.707a1 1 0 0 1 0-1.414z'/%3e%3c/svg%3e") !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 11px 11px !important;
+  filter: none !important;
+  opacity: 0.92 !important;
+  width: 30px !important;
+  height: 30px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16) !important;
+}
+.modal .modal-header .btn-close:hover {
+  background-color: #ffffff !important;
+  opacity: 1 !important;
 }
 </style>
 </head>

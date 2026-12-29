@@ -27,9 +27,9 @@ $contact_person = trim($conn->real_escape_string($_POST['contact_person'] ?? '')
 $address        = trim($conn->real_escape_string($_POST['address'] ?? ''));
 $info           = trim($conn->real_escape_string($_POST['additional_info'] ?? ''));
 
-if ($name === '') {
+if ($name === '' || $phone === '') {
     http_response_code(400);
-    echo json_encode(['error' => 'Customer name is required.']);
+    echo json_encode(['error' => 'Customer name and phone number are required.']);
     exit;
 }
 

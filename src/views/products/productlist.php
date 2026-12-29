@@ -4,13 +4,12 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/rbac_helper.php';
+require_once __DIR__ . '/../../config/approval_challan_helper.php';
 
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo "Unauthorized access.";
-    exit;
-}
-
-$isInventoryRole = in_array(strtolower($_SESSION['user']['role'] ?? ''), ['inventory', 'inventory_manager'], true);
+requireRoles(['admin']);
+ensureApprovalAndChallanSchema($conn);
+$isInventoryRole = false;
 
 if (!isset($assets_path)) {
     $docRoot = rtrim(str_replace('\\', '/', $_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
@@ -41,6 +40,7 @@ $products_res = $conn->query("
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
     LEFT JOIN subcategories s ON p.subcategory_id = s.subcategory_id
+    WHERE COALESCE(p.is_active, 1) = 1
     ORDER BY c.category_name ASC, s.subcategory_name ASC, p.product_name ASC
 ");
 $products = [];
@@ -63,7 +63,16 @@ if ($plRes) {
     }
 }
 
-// Attach a resolved location list to every product, falling back to the legacy single location_code/grid_code columns
+// Fetch length variants keyed by product_id
+$lengthVariantsMap = [];
+$lenRes = $conn->query("SELECT product_id, length_label, length_ft, weight_per_piece, rate FROM product_length_stock WHERE length_ft > 0 ORDER BY length_ft ASC");
+if ($lenRes) {
+    while ($lr = $lenRes->fetch_assoc()) {
+        $lengthVariantsMap[(int)$lr['product_id']][] = $lr;
+    }
+}
+
+// Attach a resolved location list & length-variant prices to every product
 foreach ($products as &$p) {
     if (!empty($productLocationsMap[$p['product_id']])) {
         $p['locations'] = $productLocationsMap[$p['product_id']];
@@ -73,6 +82,7 @@ foreach ($products as &$p) {
     } else {
         $p['locations'] = [];
     }
+    $p['_length_variants'] = getProductLengthPriceVariants($p, $lengthVariantsMap[(int)$p['product_id']] ?? []);
 }
 unset($p);
 ?>
@@ -396,6 +406,9 @@ unset($p);
         outline: none;
         box-shadow: 0 0 0 3px rgba(30,90,168,0.15);
     }
+    .product-list-table th,
+    .product-list-table td { border-bottom: 1px solid #cbd5e1 !important; }
+    .product-list-table tbody tr:hover { background-color: #f1f5f9 !important; }
 </style>
 <body>
 <div id="global-loader"><div class="whirly-loader"></div></div>
@@ -410,17 +423,17 @@ unset($p);
     <!-- Page Header -->
     <div class="page-header">
         <div class="page-title">
-            <h4>Product Catalog</h4>
-            <h6>Browse, filter, and manage products, specifications, pricing, and stock</h6>
+            <h4>Edit Product List <span class="badge bg-danger ms-1" style="font-size:11px;vertical-align:middle;">Admin Only</span></h4>
+            <h6>Manage product details, calculation modes, and selling prices (Stock quantities are managed in Stock List)</h6>
         </div>
         <div class="page-btn d-flex align-items-center gap-3">
             <!-- View Mode Switcher -->
             <div class="btn-group" role="group">
-                <button type="button" class="view-toggle-btn active" id="btnGridView" onclick="switchView('grid')">
-                    <i class="fas fa-th-large"></i> Grid
-                </button>
-                <button type="button" class="view-toggle-btn" id="btnTableView" onclick="switchView('table')">
+                <button type="button" class="view-toggle-btn active" id="btnTableView" onclick="switchView('table')">
                     <i class="fas fa-list"></i> Table
+                </button>
+                <button type="button" class="view-toggle-btn" id="btnGridView" onclick="switchView('grid')">
+                    <i class="fas fa-th-large"></i> Grid
                 </button>
             </div>
 
@@ -428,11 +441,11 @@ unset($p);
                 <i class="fas fa-plus me-1"></i> Add Product
             </a>
             <?php if (!$isInventoryRole): ?>
-            <button type="button" class="btn btn-outline-primary" id="bulk-price-selected-products" style="display:none; border-radius: 8px; font-weight: 600;" disabled>
+            <button type="button" class="btn btn-outline-primary" id="bulk-price-selected-products" style="border-radius: 8px; font-weight: 600;" disabled>
                 <i class="fas fa-tag me-1"></i> Change Price
             </button>
             <?php endif; ?>
-            <button type="button" class="btn btn-outline-danger" id="delete-selected-products" style="display:none; border-radius: 8px; font-weight: 600;" disabled>
+            <button type="button" class="btn btn-outline-danger" id="delete-selected-products" style="border-radius: 8px; font-weight: 600;" disabled>
                 <i class="fas fa-trash-alt me-1"></i> Delete Selected
             </button>
         </div>
@@ -456,14 +469,10 @@ unset($p);
         <select id="modeFilter" class="form-select" style="max-width: 190px;">
             <option value="">All Calculation Modes</option>
             <option value="per_piece">Per Piece</option>
-            <option value="per_meter">Per Meter</option>
+            <option value="weight_x_cost">Weight Based</option>
             <option value="per_foot">Per Foot</option>
-        </select>
-
-        <select id="stockFilter" class="form-select" style="max-width: 170px;">
-            <option value="">All Stock</option>
-            <option value="in_stock">In Stock (>0)</option>
-            <option value="out_of_stock">Out of Stock (=0)</option>
+            <option value="per_bundle">Per Bundle</option>
+            <option value="per_meter">Per Meter</option>
         </select>
 
         <button type="button" class="btn btn-outline-secondary" onclick="resetCatalogFilters()">
@@ -472,7 +481,7 @@ unset($p);
     </div>
 
     <!-- 1. Card Grid View -->
-    <div class="product-grid" id="productCardGrid">
+    <div class="product-grid" id="productCardGrid" style="display:none;">
         <?php if (!empty($products)): ?>
             <?php foreach ($products as $row): 
                 $modeMap = [
@@ -539,6 +548,15 @@ unset($p);
                             <div>
                                 <span class="price-value">₹<?= number_format((float)$row['rate'], 2) ?></span>
                                 <span class="price-unit">/ <?= htmlspecialchars($unitShort) ?></span>
+                                <?php if (!empty($row['_length_variants'])): ?>
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        <?php foreach ($row['_length_variants'] as $lv): ?>
+                                            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle" style="font-size:10.5px;" title="<?= htmlspecialchars($lv['formula']) ?>">
+                                                <?= htmlspecialchars($lv['label']) ?>: ₹<?= number_format((float)$lv['final_price'], 2) ?>
+                                            </span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <?php if (!empty($row['last_purchase_price']) && (float)$row['last_purchase_price'] > 0): ?>
                                     <div style="font-size: 11px; color: #64748b; margin-top: 3px;" title="Latest purchase shipment cost">
                                         Last Purchase: <strong style="color: #0f172a;">₹<?= number_format((float)$row['last_purchase_price'], 2) ?></strong>
@@ -548,9 +566,6 @@ unset($p);
                             <?php else: ?>
                             <div></div>
                             <?php endif; ?>
-                            <span class="stock-status-badge <?= $qty > 0 ? 'in-stock' : 'out-of-stock' ?>">
-                                <?= $qty > 0 ? $qty . ' in stock' : 'Out of Stock' ?>
-                            </span>
                         </div>
 
                         <div class="prod-card-actions">
@@ -560,9 +575,9 @@ unset($p);
                             <a href="update_product.php?id=<?= $row['product_id'] ?>" class="btn-card-action btn btn-outline-info" title="Edit Product">
                                 <i class="fas fa-edit"></i> Edit
                             </a>
-                            <a href="/api/delete_product.php?id=<?= $row['product_id'] ?>" onclick="return confirm('Are you sure you want to delete this product?');" class="btn-card-action btn btn-outline-danger" title="Delete Product">
+                            <button type="button" onclick="confirmDeleteProduct(<?= (int)$row['product_id'] ?>, '<?= htmlspecialchars(addslashes($row['product_name'])) ?>')" class="btn-card-action btn btn-outline-danger" title="Delete Product">
                                 <i class="fas fa-trash-alt"></i>
-                            </a>
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -576,8 +591,8 @@ unset($p);
         <?php endif; ?>
     </div>
 
-    <!-- 2. Table View (Secondary Alternative) -->
-    <div class="table-view-container" id="productTableView">
+    <!-- 2. Table View (Default) -->
+    <div class="table-view-container" id="productTableView" style="display:block;">
         <?php
         // Group already-sorted products by category so each category renders as its own titled table
         $productsByCategory = [];
@@ -621,7 +636,6 @@ unset($p);
                                 <th>Mode</th>
                                 <th>Brand</th>
                                 <th>Location</th>
-                                <th>Quantity</th>
                                 <th>Weight</th>
                                 <?php if (!$isInventoryRole): ?>
                                 <th>Last Purchase Price</th>
@@ -667,16 +681,11 @@ unset($p);
                                     <td>
                                         <?php if (!empty($row['locations'])): ?>
                                             <?php foreach ($row['locations'] as $loc): ?>
-                                                <span class="badge bg-light text-dark me-1 mb-1" title="Quantity: <?= (int)$loc['qty'] ?>"><i class="fas fa-map-marker-alt"></i> <?= htmlspecialchars($loc['code']) ?></span>
+                                                <span class="badge bg-light text-dark me-1 mb-1"><i class="fas fa-map-marker-alt"></i> <?= htmlspecialchars($loc['code']) ?></span>
                                             <?php endforeach; ?>
                                         <?php else: ?>
                                             <span class="badge bg-light text-dark">Unassigned</span>
                                         <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <span class="badge <?= $qty > 0 ? 'bg-success' : 'bg-danger' ?> px-2 py-1">
-                                            <?= $qty ?>
-                                        </span>
                                     </td>
                                     <td><?= htmlspecialchars($row['weight'] ?: '-') ?></td>
                                     <?php if (!$isInventoryRole): ?>
@@ -689,6 +698,15 @@ unset($p);
                                     </td>
                                     <td class="editable-price-cell" data-product-id="<?= (int)$row['product_id'] ?>" data-rate="<?= (float)$row['rate'] ?>" title="Click to edit price">
                                         <span class="price-display">₹<?= number_format((float)$row['rate'], 2) ?></span> <small class="text-muted">/ <?= htmlspecialchars($unitShort) ?></small>
+                                        <?php if (!empty($row['_length_variants'])): ?>
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                <?php foreach ($row['_length_variants'] as $lv): ?>
+                                                    <span class="badge bg-success bg-opacity-10 text-success border" style="font-size:10px;" title="<?= htmlspecialchars($lv['formula']) ?>">
+                                                        <?= htmlspecialchars($lv['label']) ?>: ₹<?= number_format((float)$lv['final_price'], 2) ?>
+                                                    </span>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </td>
                                     <?php endif; ?>
                                     <td class="text-end">
@@ -768,11 +786,10 @@ function switchView(mode) {
 }
 
 // Filter both Card Grid and Table View
-$('#catalogSearch, #categoryFilter, #modeFilter, #stockFilter').on('input change', function() {
+$('#catalogSearch, #categoryFilter, #modeFilter').on('input change', function() {
     const search = $('#catalogSearch').val().toLowerCase().trim();
     const cat = $('#categoryFilter').val().trim();
     const mode = $('#modeFilter').val().trim();
-    const stock = $('#stockFilter').val().trim();
 
     function matchElement(el) {
         const name = $(el).attr('data-name') || '';
@@ -781,14 +798,14 @@ $('#catalogSearch, #categoryFilter, #modeFilter, #stockFilter').on('input change
         const rowMode = $(el).attr('data-mode') || '';
         const loc = $(el).attr('data-loc') || '';
         const size = $(el).attr('data-size') || '';
-        const rowStock = $(el).attr('data-stock') || '';
 
-        const matchSearch = !search || name.includes(search) || rowCat.includes(search) || brand.includes(search) || loc.includes(search) || size.includes(search);
+        const matchSearch = !search || (typeof window.smartProductMatch === 'function'
+            ? window.smartProductMatch(`${name} ${rowCat} ${brand} ${loc} ${size}`, search)
+            : (name.includes(search) || rowCat.includes(search) || brand.includes(search) || loc.includes(search) || size.includes(search)));
         const matchCat = !cat || rowCat.includes(cat);
         const matchMode = !mode || rowMode === mode;
-        const matchStock = !stock || rowStock === stock;
 
-        return matchSearch && matchCat && matchMode && matchStock;
+        return matchSearch && matchCat && matchMode;
     }
 
     // Filter Cards
@@ -802,21 +819,18 @@ $('#catalogSearch, #categoryFilter, #modeFilter, #stockFilter').on('input change
 
     // Filter Table Rows (each category has its own table)
     $('.product-list-table tbody tr').each(function() {
-        if (matchElement(this)) {
-            $(this).show();
-        } else {
-            $(this).hide();
-        }
+        const matched = matchElement(this);
+        $(this).toggleClass('filter-match', matched).toggle(matched);
     });
 
     $('.subcategory-block').each(function() {
-        const hasVisibleProducts = $(this).find('tbody tr[data-name]:visible').length > 0;
+        const hasVisibleProducts = $(this).find('tbody tr[data-name].filter-match').length > 0;
         $(this).toggle(hasVisibleProducts);
     });
 
-    // Hide/show entire category block based on whether any of its product rows are visible
+    // Hide/show entire category block based on whether any of its product rows matched
     $('.category-block').each(function() {
-        const hasVisible = $(this).find('tbody tr:visible').length > 0;
+        const hasVisible = $(this).find('tbody tr[data-name].filter-match').length > 0;
         $(this).toggle(hasVisible);
     });
 });
@@ -825,11 +839,37 @@ function resetCatalogFilters() {
     $('#catalogSearch').val('');
     $('#categoryFilter').val('');
     $('#modeFilter').val('');
-    $('#stockFilter').val('');
     $('#productCardGrid .prod-card').show();
     $('.category-block').show();
     $('.subcategory-block').show();
     $('.product-list-table tbody tr').show();
+}
+
+function confirmDeleteProduct(productId, productName) {
+    if (typeof Swal !== 'undefined') {
+        Swal.fire({
+            title: 'Delete / Archive Product?',
+            html: `<div class="text-start small">
+                    <p class="mb-2"><strong>Product:</strong> ${productName}</p>
+                    <p class="mb-1 text-warning"><i class="fas fa-exclamation-triangle me-1"></i> <strong>Impact Warning:</strong></p>
+                    <ul class="mb-0 ps-3">
+                      <li>Linked purchase invoices, quotations, and sales invoices will be checked.</li>
+                      <li>If historical records exist, the product will be <strong>safely archived</strong> instead of deleted so past bills stay intact.</li>
+                    </ul>
+                   </div>`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Yes, Proceed',
+            cancelButtonText: 'Cancel'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.location.href = '/api/delete_product.php?id=' + productId;
+            }
+        });
+    } else if (confirm('Delete / archive ' + productName + '?')) {
+        window.location.href = '/api/delete_product.php?id=' + productId;
+    }
 }
 
 // Initialize View Mode Preference
@@ -970,6 +1010,8 @@ $(function() {
         const oldRate = parseFloat($cell.attr('data-rate'));
         const newRate = parseFloat($input.val());
         const productId = $cell.data('product-id');
+        const prodName = $cell.closest('tr').find('td:nth-child(2) a').text().trim() || ('Product #' + productId);
+        const unitLabel = $cell.closest('tr').find('td:nth-child(3)').text().trim() || 'Unit';
 
         if (isNaN(newRate) || newRate < 0) {
             alert('Enter a valid price.');
@@ -983,29 +1025,58 @@ $(function() {
             return;
         }
 
-        $cell.addClass('saving');
-        $.ajax({
-            url: '/api/update_product_price.php',
-            type: 'POST',
-            data: { product_id: productId, rate: newRate },
-            dataType: 'json'
-        }).done(function (response) {
-            if (response.status === 'success') {
-                $cell.attr('data-rate', response.rate);
-                restorePriceDisplay($cell, response.rate);
-                $cell.addClass('save-success');
-                setTimeout(function () { $cell.removeClass('save-success'); }, 900);
-            } else {
-                alert(response.message || 'Unable to update price.');
+        const executeUpdate = () => {
+            $cell.addClass('saving');
+            $.ajax({
+                url: '/api/update_product_price.php',
+                type: 'POST',
+                data: { product_id: productId, rate: newRate },
+                dataType: 'json'
+            }).done(function (response) {
+                if (response.status === 'success') {
+                    $cell.attr('data-rate', response.rate);
+                    restorePriceDisplay($cell, response.rate);
+                    $cell.addClass('save-success');
+                    setTimeout(function () { $cell.removeClass('save-success'); }, 900);
+                } else {
+                    alert(response.message || 'Unable to update price.');
+                    restorePriceDisplay($cell, oldRate);
+                }
+            }).fail(function (xhr) {
+                alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to update price.');
                 restorePriceDisplay($cell, oldRate);
-            }
-        }).fail(function (xhr) {
-            alert(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Unable to update price.');
-            restorePriceDisplay($cell, oldRate);
-        }).always(function () {
-            $cell.removeClass('saving');
-            if (moveNext) focusNextPriceCell($cell);
-        });
+            }).always(function () {
+                $cell.removeClass('saving');
+                if (moveNext) focusNextPriceCell($cell);
+            });
+        };
+
+        if (typeof Swal !== 'undefined') {
+            const diff = newRate - oldRate;
+            const diffText = (diff >= 0 ? '+₹' : '-₹') + Math.abs(diff).toFixed(2);
+            Swal.fire({
+                title: 'Confirm Price Change',
+                html: `<div class="text-start small">
+                        <p class="mb-1"><strong>Product:</strong> ${prodName}</p>
+                        <p class="mb-1"><strong>Pricing Unit:</strong> ${unitLabel}</p>
+                        <p class="mb-1"><strong>Existing Price:</strong> ₹${oldRate.toFixed(2)}</p>
+                        <p class="mb-1"><strong>New Price:</strong> <span class="text-primary fw-bold">₹${newRate.toFixed(2)}</span> (${diffText})</p>
+                        <p class="mb-0 text-muted mt-2">New quotations, invoices, and the Price List will reflect this rate immediately.</p>
+                       </div>`,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Update Price',
+                cancelButtonText: 'Cancel'
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    executeUpdate();
+                } else {
+                    restorePriceDisplay($cell, oldRate);
+                }
+            });
+        } else {
+            executeUpdate();
+        }
     }
 
     $(document).on('click', '.editable-price-cell', function () {

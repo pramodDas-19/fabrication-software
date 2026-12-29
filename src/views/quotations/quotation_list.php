@@ -27,16 +27,7 @@ $sql = "SELECT
           (SELECT qf.followup_date FROM quotation_followups qf WHERE qf.quotation_id = q.id ORDER BY qf.followup_date DESC LIMIT 1) AS followup_date,
           COALESCE(q.grand_total, 0) AS grand_total,
           COALESCE(u.email, 'Admin') AS created_by_name,
-          (SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count,
-          (
-            SELECT COUNT(*)
-            FROM quotation_items qi
-            INNER JOIN products p ON p.product_id = qi.product_id
-            LEFT JOIN product_length_stock pls ON pls.product_id = qi.product_id AND pls.length_label = qi.length_label AND qi.length_label != ''
-            WHERE qi.quotation_id = q.id
-              AND LOWER(COALESCE(q.status, 'draft')) != 'converted'
-              AND ABS(COALESCE(NULLIF(pls.rate, 0), p.rate, 0) - COALESCE(qi.base_price, qi.rate, 0)) > 0.01
-          ) AS price_changed_count
+          (SELECT COUNT(*) FROM quotation_items qi WHERE qi.quotation_id = q.id) AS item_count
         FROM quotations q
         LEFT JOIN customers c ON c.id = q.customer_id
         LEFT JOIN users u ON u.id = q.created_by
@@ -46,6 +37,9 @@ $res = $conn->query($sql);
 $quotations = [];
 if ($res) {
     while ($row = $res->fetch_assoc()) {
+        $row['price_changed_count'] = (strtolower($row['status'] ?? 'draft') !== 'converted')
+            ? count(getQuotationPriceChangedItems($conn, (int)$row['quotation_id']))
+            : 0;
         $quotations[] = $row;
     }
 }
@@ -333,10 +327,10 @@ if ($res) {
       <div class="col-md-3 col-lg-4 d-flex justify-content-md-end gap-2">
         <div class="btn-group" role="group">
           <button type="button" class="view-switcher-btn active" id="btnGridView" onclick="switchView('grid')" title="Visual Card Grid">
-            <i class="fas fa-th-large me-1"></i> Cards ⊞
+            <i class="fas fa-th-large me-1"></i> Cards
           </button>
           <button type="button" class="view-switcher-btn" id="btnTableView" onclick="switchView('table')" title="Compact Table">
-            <i class="fas fa-list me-1"></i> Table ☰
+            <i class="fas fa-list me-1"></i> Table
           </button>
         </div>
         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()" title="Print Overview" style="border-radius: 8px; padding: 7px 12px;">
@@ -445,6 +439,16 @@ if ($res) {
           <a href="quotation_view.php?id=<?= $qtnId ?>" class="btn-view-full">
             <i class="fas fa-eye me-1"></i> View Details
           </a>
+          <?php $waUrl = buildWhatsAppUrl($q['phone'] ?? ''); ?>
+          <?php if ($waUrl !== ''): ?>
+            <a href="<?= htmlspecialchars($waUrl) ?>" target="_blank" class="icon-action-btn" title="Send WhatsApp Message" style="background: #dcfce7; border-color: #86efac;">
+              <i class="fab fa-whatsapp" style="font-size: 15px; color: #16a34a;"></i>
+            </a>
+          <?php else: ?>
+            <button type="button" onclick="alert('Customer phone number is missing!');" class="icon-action-btn" title="Send WhatsApp Message (Phone missing)" style="background: #f1f5f9;">
+              <i class="fab fa-whatsapp text-muted" style="font-size: 15px;"></i>
+            </button>
+          <?php endif; ?>
           <?php if (in_array($role, ['admin', 'sales'], true)): ?>
             <a href="quotation_edit.php?id=<?= $qtnId ?>" class="icon-action-btn" title="Edit Quotation">
               <i class="fas fa-pen text-warning" style="font-size: 13px;"></i>

@@ -13,10 +13,11 @@ include __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../config/length_stock_helper.php';
 $selected_customer = $_GET['new_customer'] ?? '';
 $lengthStockMap = getProductLengthStockMap($conn);
+$suggestedProducts = getSuggestedProducts($conn, 8);
 
 // Pre-fetch all products for dropdown (grouped by category)
 $products_res = $conn->query("
-    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, COALESCE(NULLIF(c.category_name, ''), 'Uncategorized') AS category_name
+    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, COALESCE(p.bundle_rate, 0) AS bundle_rate, p.location_code, COALESCE(p.quantity, 0) AS stock, COALESCE(NULLIF(c.category_name, ''), 'Uncategorized') AS category_name
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
     ORDER BY category_name ASC, p.product_name ASC
@@ -43,6 +44,15 @@ if ($products_res) {
         padding: 22px;
         margin-bottom: 20px;
     }
+    .select2-container--default .select2-selection--single .select2-selection__rendered { padding-right: 52px !important; line-height: 36px !important; color: #0f172a !important; font-weight: 600 !important; }
+    .select2-container--default .select2-selection--single .select2-selection__placeholder { color: #64748b !important; font-weight: 400 !important; }
+    .select2-container--default .select2-selection--single .select2-selection__clear { position: absolute !important; right: 28px !important; top: 50% !important; transform: translateY(-50%) !important; margin: 0 !important; float: none !important; font-size: 17px !important; line-height: 1 !important; color: #94a3b8 !important; z-index: 2; }
+    .select2-container--default .select2-selection--single .select2-selection__clear:hover { color: #ef4444 !important; }
+    .product_row .select2-container .select2-selection--single { height: 38px !important; border: 1px solid #cbd5e1 !important; border-radius: 6px !important; position: relative !important; }
+    .product_row .select2-container--default .select2-selection--single .select2-selection__arrow { height: 36px !important; right: 6px !important; }
+    .item-num-badge { width: 28px; height: 28px; border-radius: 50%; background: #eff6ff; color: #1E5AA8; border: 1px solid #bfdbfe; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .quick-suggest-chip { border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b; border-radius: 999px; padding: 4px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+    .quick-suggest-chip:hover { background: #1E5AA8; color: #fff; border-color: #1E5AA8; }
     .quote-card-header {
         display: flex;
         align-items: center;
@@ -235,7 +245,8 @@ if ($products_res) {
         line-height: 36px !important;
         padding-left: 10px !important;
         font-size: 13px !important;
-        color: #1e293b;
+        color: #0f172a !important;
+        font-weight: 600 !important;
     }
     .items-table .select2-container--default .select2-selection--single .select2-selection__arrow {
         height: 36px !important;
@@ -387,22 +398,67 @@ if ($products_res) {
                 <!-- 2. Quotation Line Items Card -->
                 <div class="quote-card">
                     <div class="quote-card-header">
-                        <h5><i class="fas fa-layer-group"></i> Materials & Line Items</h5>
+                        <h5>
+                            <i class="fas fa-layer-group"></i> Materials & Line Items
+                            <span id="itemsCountBadge" class="badge bg-primary ms-2" style="font-size: 11.5px;">1 item</span>
+                        </h5>
                         <span class="text-muted" style="font-size: 12px;">Add materials, specify quantity & rates</span>
                     </div>
 
+                    <?php if (!empty($suggestedProducts)): ?>
+                    <div class="mb-3 p-2 px-3" style="background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px;">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span style="font-size: 11.5px; font-weight: 700; color: #475569;"><i class="fas fa-bolt text-warning me-1"></i> Most Selling / Recent:</span>
+                            <?php foreach ($suggestedProducts as $sp): ?>
+                                <button type="button" class="quick-suggest-chip" onclick="quickAddSuggestedProduct(<?= (int)$sp['product_id'] ?>)">
+                                    + <?= htmlspecialchars($sp['product_name']) ?>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
                     <div id="product_rows">
                         <div class="product_row item-card mb-3 p-3 bg-white" style="border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
-                            <!-- Row 1: Material / Product & Delete Action -->
+                            <!-- Row 1: Numbering, Material / Product & Delete Action -->
                             <div class="d-flex align-items-center gap-2 mb-2">
-                                <div class="flex-grow-1">
+                                <span class="item-num-badge">1</span>
+                                <div class="flex-grow-1" style="min-width: 0;">
                                     <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
                                         <option value="">-- Select Material --</option>
+                                        <?php if (!empty($suggestedProducts)): ?>
+                                            <optgroup label="⚡ Recent &amp; Most Used">
+                                                <?php foreach ($suggestedProducts as $sp):
+                                                    $spPid = (int)$sp['product_id'];
+                                                    $spFull = null;
+                                                    foreach ($grouped_products as $catProds) {
+                                                        foreach ($catProds as $cp) {
+                                                            if ((int)$cp['product_id'] === $spPid) { $spFull = $cp; break 2; }
+                                                        }
+                                                    }
+                                                    if (!$spFull) continue;
+                                                ?>
+                                                    <option value="<?= $spFull['product_id'] ?>"
+                                                            data-rate="<?= (float)$spFull['rate'] ?>"
+                                                            data-bundle-rate="<?= (float)($spFull['bundle_rate'] ?? 0) ?>"
+                                                            data-mode="<?= htmlspecialchars($spFull['calculation_mode'] ?? 'per_piece') ?>"
+                                                            data-weight="<?= htmlspecialchars($spFull['weight'] ?? '') ?>"
+                                                            data-stock="<?= (float)$spFull['stock'] ?>"
+                                                            data-size="<?= htmlspecialchars($spFull['standard_size'] ?? '') ?>"
+                                                            data-loc="<?= htmlspecialchars($spFull['location_code'] ?? '') ?>"
+                                                            data-category="<?= htmlspecialchars($spFull['category_name'] ?? '') ?>"
+                                                            data-brand="<?= htmlspecialchars($spFull['brand_name'] ?? '') ?>">
+                                                        <?= htmlspecialchars($spFull['product_name']) ?> (₹<?= number_format((float)$spFull['rate'], 2) ?>) | Qty: <?= number_format((float)$spFull['stock'], 2) ?> | Location: <?= htmlspecialchars($spFull['location_code'] ?: 'Unassigned') ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </optgroup>
+                                        <?php endif; ?>
                                         <?php foreach ($grouped_products as $catLabel => $catProds): ?>
                                             <optgroup label="<?= htmlspecialchars($catLabel) ?>">
                                                 <?php foreach ($catProds as $p): ?>
                                                     <option value="<?= $p['product_id'] ?>"
                                                             data-rate="<?= (float)$p['rate'] ?>"
+                                                            data-bundle-rate="<?= (float)($p['bundle_rate'] ?? 0) ?>"
                                                             data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
                                                             data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
                                                             data-stock="<?= (float)$p['stock'] ?>"
@@ -428,20 +484,21 @@ if ($products_res) {
 
                             <!-- Row 1 Meta: Chips, Badges & Allocator Button -->
                             <div class="meta-row d-flex flex-wrap align-items-center gap-2 mb-3">
-                                <select name="length_label[]" class="form-select form-select-sm length_select" style="display:none; max-width: 240px; font-size: 12px; font-weight: 600; border-color: #93c5fd; background-color: #eff6ff; color: #1e40af;"></select>
+                                <select name="length_label[]" class="form-select form-select-sm length_select" style="display:none; max-width: 240px; font-size: 12px; font-weight: 600; border-color: #93c5fd; background-color: #eff6ff; color: #1e40af;"><option value="" selected></option></select>
+                                <select name="sell_by[]" class="form-select form-select-sm sell_by_select" style="display:none; max-width: 230px; font-size: 12px; font-weight: 600; border-color: #6ee7b7; background-color: #ecfdf5; color: #065f46;"><option value="" selected></option></select>
                                 <span class="stock-chip stock-chip-display"><i class="fas fa-boxes"></i> Stock: -</span>
                                 <span class="location-chip" style="font-size: 11px; color:#475569;"><i class="fas fa-map-marker-alt"></i> Yard: -</span>
                                 <input type="hidden" class="stock_display">
                             </div>
 
                             <!-- Row 2: 4 Clean Columns (Zero side scrolling!) -->
-                            <div class="row g-2 align-items-center">
+                            <div class="row g-2 align-items-start">
                                 <div class="col-md-3 col-6">
                                     <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Unit Mode</label>
                                     <input type="text" name="mode[]" class="form-control calc_mode" readonly placeholder="Auto" style="font-size: 12px; background: #f8fafc; height: 38px;">
                                 </div>
                                 <div class="col-md-3 col-6">
-                                    <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Rate (₹)</label>
+                                    <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Unit Rate (₹)</label>
                                     <input type="number" step="any" name="final_price[]" class="form-control final_price" required style="font-size: 13px; font-weight: 700; color: #1E5AA8; height: 38px;">
                                     <input type="hidden" name="base_price[]" class="base_price">
                                     <input type="hidden" name="adjustment[]" class="adjustment" value="0">
@@ -477,7 +534,7 @@ if ($products_res) {
                     <div class="row">
                         <div class="col-md-4 col-12 mb-3">
                             <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Follow-up Date</label>
-                            <input type="date" name="followup_date" class="form-control" value="<?= date('Y-m-d', strtotime('+3 days')) ?>">
+                            <input type="date" name="followup_date" class="form-control" value="<?= date('Y-m-d', strtotime('+1 day')) ?>">
                         </div>
                         <div class="col-md-4 col-12 mb-3">
                             <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Contact Channel</label>
@@ -490,7 +547,7 @@ if ($products_res) {
                         </div>
                         <div class="col-md-4 col-12 mb-3">
                             <label class="form-label" style="font-size: 12px; text-transform: uppercase; font-weight: 600; color: #475569;">Validity / Notes</label>
-                            <input type="text" name="notes" class="form-control" placeholder="e.g. Valid for 7 days. Ex-yard price.">
+                            <input type="text" name="notes" class="form-control" value="Valid for 2 days (until <?= date('d M Y', strtotime('+2 days')) ?>)." placeholder="e.g. Valid for 2 days. Ex-yard price.">
                         </div>
                     </div>
                 </div>
@@ -585,8 +642,8 @@ if ($products_res) {
                     </div>
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label class="form-label" style="font-size: 13px; color: #334155;">Phone Number</label>
-                            <input type="text" name="phone" class="form-control" placeholder="e.g., 9876543210">
+                            <label class="form-label font-weight-bold" style="font-size: 13px; color: #334155;">Phone Number <span class="text-danger">*</span></label>
+                            <input type="text" name="phone" class="form-control" required placeholder="e.g., 9876543210">
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label" style="font-size: 13px; color: #334155;">Company / Firm Name</label>
@@ -624,6 +681,30 @@ if ($products_res) {
 <?php include __DIR__ . '/../partials/bundle_meter_modal.php'; ?>
 
 <script>
+function renumberProductRows() {
+    const rows = $('.product_row');
+    rows.each(function(i) {
+        $(this).find('.item-num-badge').text(i + 1);
+    });
+    const cnt = rows.length;
+    $('#itemsCountBadge').text(cnt + (cnt === 1 ? ' item' : ' items'));
+}
+
+function quickAddSuggestedProduct(productId) {
+    let targetRow = null;
+    $('.product_row').each(function() {
+        if (!$(this).find('.product_select').val()) {
+            targetRow = $(this);
+            return false;
+        }
+    });
+    if (!targetRow) {
+        $('#add_product').trigger('click');
+        targetRow = $('.product_row:last');
+    }
+    targetRow.find('.product_select').val(String(productId)).trigger('change');
+}
+
 function initProductSelect2(context) {
     const target = context ? $(context).find('.product_select') : $('.product_select');
     target.each(function() {
@@ -633,7 +714,12 @@ function initProductSelect2(context) {
         $(this).select2({
             placeholder: '-- Search & Select Material --',
             allowClear: true,
-            width: '100%'
+            width: '100%',
+            matcher: window.smartProductMatcher,
+            sorter: window.smartProductSorter
+        });
+        $(this).off('select2:select').on('select2:select', function(e) {
+            if (typeof window.recordRecentProductPick === 'function') window.recordRecentProductPick(e.params?.data?.id);
         });
         $(this).off('select2:open').on('select2:open', function() {
             const sf = document.querySelector('.select2-container--open .select2-search__field');
@@ -674,6 +760,7 @@ $(document).ready(function() {
     });
 
     initProductSelect2();
+    setTimeout(function() { initProductSelect2(); renumberProductRows(); }, 50);
 
     // Handle Quick Customer Form Submit via AJAX
     $('#quickCustomerForm').on('submit', function(e) {
@@ -764,7 +851,26 @@ function applySelectedLengthToRow(row, lengthObj, fallbackRate, fallbackWeight, 
     row.find('.location-chip').html(yardText);
 
     const adj = parseFloat(row.find('.adjustment').val()) || 0;
-    row.find('.final_price').val((rate + adj).toFixed(2));
+    const mode = row.data('mode') || 'per_piece';
+    let unitRate = rate;
+    let formulaText = '';
+    if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
+        unitRate = rate * weight;
+        formulaText = `Base: ₹${rate.toFixed(2)} × ${weight}kg`;
+    } else if (mode === 'per_foot') {
+        const selOpt = row.find('.product_select option:selected');
+        const lenTxt = (lengthObj && lengthObj.length_label) ? lengthObj.length_label : (row.find('.length_select').val() || '');
+        const szTxt = String(lenTxt + ' ' + (selOpt.data('size') || '') + ' ' + (selOpt.text() || ''));
+        const ftMatch = szTxt.match(/(\d+(?:\.\d+)?)\s*ft/i);
+        const sizeFt = ftMatch ? parseFloat(ftMatch[1]) : 0;
+        if (sizeFt > 0) {
+            unitRate = rate * sizeFt;
+            formulaText = `Base: ₹${rate.toFixed(2)} × ${sizeFt}ft`;
+        }
+    }
+    row.data('formulaText', formulaText);
+    row.find('.base_price').val(unitRate.toFixed(2));
+    row.find('.final_price').val((unitRate + adj).toFixed(2));
     recalcRow(row);
 }
 
@@ -774,17 +880,20 @@ $(document).on('change', '.product_select', function () {
     const selectedOption = $(this).find('option:selected');
     const productId = $(this).val();
     const lenSelect = row.find('.length_select');
+    const sellBySel = row.find('.sell_by_select');
 
     if (!productId) {
         row.find('.base_price, .calc_mode, .stock_display, .final_price, .subtotal').val('');
         row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
         row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
-        lenSelect.hide().empty();
+        lenSelect.hide().html('<option value="" selected></option>');
+        sellBySel.hide().html('<option value="" selected></option>');
         row.data('stock', 0);
         return;
     }
 
     const rate = parseFloat(selectedOption.data('rate')) || 0;
+    const bundleRate = parseFloat(selectedOption.data('bundle-rate')) || 0;
     const mode = selectedOption.data('mode') || 'per_piece';
     const weight = parseFloat(String(selectedOption.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
     const stock = parseFloat(selectedOption.data('stock')) || 0;
@@ -803,12 +912,27 @@ $(document).on('change', '.product_select', function () {
     row.find('.calc_mode').val(modeText);
     row.data('mode', mode);
     row.data('fallbackRate', rate);
+    row.data('bundleRate', bundleRate);
     row.data('fallbackWeight', weight);
     row.data('fallbackStock', stock);
     row.data('loc', loc);
 
+    if (mode === 'per_meter') {
+        sellBySel.empty();
+        sellBySel.append(`<option value="meter">Sell By: Meter (₹${rate.toFixed(2)}/m)</option>`);
+        sellBySel.append(`<option value="bundle">Sell By: Full Bundle/Roll${bundleRate > 0 ? ' (₹' + bundleRate.toFixed(2) + ')' : ''}</option>`);
+        sellBySel.val('meter').show();
+    } else {
+        sellBySel.hide().html('<option value="" selected></option>');
+    }
+
+    const curQty = parseFloat(row.find('.qty').val());
+    if (!curQty || curQty <= 0) {
+        row.find('.qty').val(1);
+    }
+
     const lengths = productLengthStockMap[productId] || [];
-    if (isLengthClassifiedCat(cat) && lengths.length > 0) {
+    if (lengths.length > 0) {
         lenSelect.empty();
         lengths.forEach((l, idx) => {
             const wtTxt = l.weight_per_piece > 0 ? ` | ${l.weight_per_piece} kg` : '';
@@ -822,9 +946,22 @@ $(document).on('change', '.product_select', function () {
         lenSelect.show();
         applySelectedLengthToRow(row, lengths[0], rate, weight, stock, loc);
     } else {
-        lenSelect.hide().empty();
+        lenSelect.hide().html('<option value="" selected></option>');
         applySelectedLengthToRow(row, null, rate, weight, stock, loc);
     }
+});
+
+$(document).on('change', '.sell_by_select', function () {
+    const row = $(this).closest('.product_row');
+    const sb = $(this).val();
+    const meterRate = parseFloat(row.data('fallbackRate')) || 0;
+    const bundleRate = parseFloat(row.data('bundleRate')) || 0;
+    const adj = parseFloat(row.find('.adjustment').val()) || 0;
+    const chosenRate = (sb === 'bundle') ? (bundleRate > 0 ? bundleRate : meterRate) : meterRate;
+    row.find('.calc_mode').val(sb === 'bundle' ? 'Per Bundle' : 'Per Meter');
+    row.find('.base_price').val(chosenRate.toFixed(2));
+    row.find('.final_price').val((chosenRate + adj).toFixed(2));
+    recalcRow(row);
 });
 
 $(document).on('change', '.length_select', function () {
@@ -857,23 +994,24 @@ $(document).on('input', '.final_price, .qty', function () {
 });
 
 function recalcRow(row) {
-    const finalPrice = parseFloat(row.find('.final_price').val()) || 0;
+    const unitRate = parseFloat(row.find('.final_price').val()) || 0;
     const qty = parseFloat(row.find('.qty').val()) || 0;
     const stock = parseFloat(row.data('stock')) || 0;
-    const mode = row.data('mode') || 'per_piece';
-    const weight = parseFloat(String(row.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
 
-    let subtotal = finalPrice * qty;
-    if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
-        subtotal = finalPrice * qty * weight;
-    } else if (mode === 'per_foot') {
-        const selOpt = row.find('.product_select option:selected');
-        const szTxt = String(selOpt.data('size') || selOpt.text() || '');
-        const ftMatch = szTxt.match(/(\d+(?:\.\d+)?)\s*ft/i);
-        const sizeFt = ftMatch ? parseFloat(ftMatch[1]) : 0;
-        if (sizeFt > 0) subtotal = finalPrice * qty * sizeFt;
-    }
+    const subtotal = unitRate * qty;
     row.find('.subtotal').val(subtotal.toFixed(2));
+
+    let urBadge = row.find('.unit-rate-pill');
+    if (urBadge.length === 0) {
+        row.find('.final_price').closest('div').append('<div class="unit-rate-pill text-muted mt-1" style="font-size:11px;"></div>');
+        urBadge = row.find('.unit-rate-pill');
+    }
+    const formulaText = row.data('formulaText') || '';
+    if (row.find('.product_select').val() && formulaText) {
+        urBadge.text(formulaText).show();
+    } else {
+        urBadge.hide();
+    }
 
     if (qty > stock && row.find('.product_select').val()) {
         row.addClass('row-danger');
@@ -917,7 +1055,8 @@ $('#add_product').click(function () {
     row.find('.bundle_allocation_input').remove();
     row.find('.select2-container').remove();
     row.find('select.product_select').removeClass('select2-hidden-accessible').val('').show();
-    row.find('.length_select').hide().empty();
+    row.find('.length_select').hide().html('<option value="" selected></option>');
+    row.find('.sell_by_select').hide().html('<option value="" selected></option>');
     row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
     row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
     row.find('.stock-warning').hide();
@@ -925,6 +1064,7 @@ $('#add_product').click(function () {
     row.removeData('stock').removeData('mode').removeData('weight');
     $('#product_rows').append(row);
     initProductSelect2(row);
+    renumberProductRows();
 });
 
 // Remove Row
@@ -932,6 +1072,7 @@ $(document).on('click', '.remove_row', function () {
     if ($('.product_row').length > 1) {
         $(this).closest('.product_row').remove();
         recalcAll();
+        renumberProductRows();
     } else {
         alert('Quotation must contain at least one line item.');
     }
@@ -956,6 +1097,7 @@ $(document).on('click', '.move_row_up, .move_row_down', function () {
     }
     sel.val(val);
     initProductSelect2(row);
+    renumberProductRows();
 });
 
 // Form Submit Validation
@@ -976,6 +1118,17 @@ $('#quotationForm').on('submit', function (e) {
         e.preventDefault();
         alert('Please enter a valid quantity greater than 0 for all selected products.');
     }
+});
+</script>
+<script src="<?= $assets_path ?? '../../../public/assets/' ?>js/draft_guard.js"></script>
+<script>
+$(function() {
+    initDraftGuard({
+        formSelector: '#quotationForm',
+        draftKey: 'omsai_draft_quotation',
+        addRowSelector: '#add_product',
+        rowSelector: '.product_row'
+    });
 });
 </script>
 </body>

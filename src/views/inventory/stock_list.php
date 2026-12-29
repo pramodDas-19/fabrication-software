@@ -13,6 +13,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 
 $role = $_SESSION['user']['role'];
 $isInventoryRole = in_array(strtolower($role ?? ''), ['inventory', 'inventory_manager'], true);
+ensureLengthStockSchema($conn);
 $lengthStockMap = getProductLengthStockMap($conn);
 
 // Fetch Products with Category, Warehouse Location Capacity/Used, Deducted Stock, and Latest Purchase Description
@@ -25,6 +26,7 @@ $stock_sql = "
         p.quantity AS remaining_stock,
         COALESCE(p.stock_threshold, 50) AS stock_threshold,
         p.rate,
+        COALESCE(p.bundle_rate, 0) AS bundle_rate,
         p.location_code,
         p.grid_code,
         p.brand_name,
@@ -38,7 +40,7 @@ $stock_sql = "
     LEFT JOIN warehouse_locations wl ON UPPER(wl.location_code) = UPPER(p.location_code)
     LEFT JOIN warehouse_grids wg ON UPPER(wg.location_code) = UPPER(p.location_code) AND UPPER(wg.grid_code) = UPPER(p.grid_code)
     LEFT JOIN stock_logs sl ON sl.product_id = p.product_id
-    GROUP BY p.product_id, p.product_name, p.description, p.calculation_mode, p.quantity, p.stock_threshold, p.rate, p.location_code, p.grid_code, p.brand_name, c.category_name, wg.capacity, wg.used_units, wl.capacity, wl.used_units
+    GROUP BY p.product_id, p.product_name, p.description, p.calculation_mode, p.quantity, p.stock_threshold, p.rate, p.bundle_rate, p.location_code, p.grid_code, p.brand_name, c.category_name, wg.capacity, wg.used_units, wl.capacity, wl.used_units
     ORDER BY c.category_name ASC, p.product_name ASC
 ";
 $stock_result = $conn->query($stock_sql);
@@ -421,7 +423,7 @@ if ($categories_res) {
             <option value="">All Stock Status</option>
             <option value="in_stock">In Stock (>0)</option>
             <option value="low_stock">Low Stock (<=10)</option>
-            <option value="out_of_stock">Out of Stock (=0)</option>
+            <option value="out_of_stock">Out of Stock (&le;0)</option>
         </select>
 
         <button type="button" class="btn btn-outline-secondary" onclick="resetStockFilters()">
@@ -492,7 +494,7 @@ if ($categories_res) {
                                 <td><span class="badge bg-light text-dark"><?= htmlspecialchars($row['calculation_mode'] ?? 'Standard') ?></span></td>
                                 <td>
                                     <?php if ($hasLoc): ?>
-                                        <span class="location-pill"><i class="fas fa-map-marker-alt"></i> <?= htmlspecialchars($row['location_code']) ?><?= !empty($row['grid_code']) ? ' &middot; ' . htmlspecialchars($row['grid_code']) : '' ?></span>
+                                        <span class="location-pill"><i class="fas fa-map-marker-alt"></i> <?= htmlspecialchars($row['location_code']) ?></span>
                                     <?php else: ?>
                                         <span class="location-pill unassigned"><i class="fas fa-question-circle"></i> Unassigned</span>
                                     <?php endif; ?>
@@ -509,20 +511,26 @@ if ($categories_res) {
                                 <td>
                                     <?php
                                     $pid = (int)$row['product_id'];
-                                    $lenRows = isLengthClassifiedCategory($catName) ? ($lengthStockMap[$pid] ?? []) : [];
+                                    $lenRows = $lengthStockMap[$pid] ?? [];
                                     if (!empty($lenRows)):
+                                        $lenSum = 0.0;
+                                        foreach ($lenRows as $lr) {
+                                            $lenSum += (float)$lr['quantity'];
+                                        }
+                                        $displayTotal = $lenSum;
                                     ?>
                                         <div class="d-flex flex-wrap gap-1 mb-1">
                                             <?php foreach ($lenRows as $lr):
                                                 $lQty = (float)$lr['quantity'];
+                                                $lenBadgeCls = $lQty > 0 ? 'bg-success' : ($lQty < 0 ? 'bg-danger' : 'bg-secondary');
                                             ?>
-                                                <span class="badge <?= ($lQty > 0 && !$isLow) ? 'bg-success' : 'bg-danger' ?> px-2 py-1" style="font-size: 11.5px;">
+                                                <span class="badge <?= $lenBadgeCls ?> px-2 py-1" style="font-size: 11.5px;">
                                                     <?= htmlspecialchars($lr['length_label']) ?> &mdash; <?= number_format($lQty) ?> pcs
                                                 </span>
                                             <?php endforeach; ?>
                                         </div>
                                         <span class="deducted-subtext">
-                                            <span class="main-stock-badge badge <?= $isLow ? 'bg-danger' : 'bg-success' ?>" style="font-size:10.5px;">Total: <?= number_format($remStock) ?> pcs</span>
+                                            <span class="main-stock-badge badge <?= $displayTotal <= $threshold ? 'bg-danger' : 'bg-success' ?>" style="font-size:10.5px;">Total: <?= number_format($displayTotal) ?> pcs</span>
                                             &middot; Deducted: -<?= number_format($dedStock) ?>
                                         </span>
                                     <?php else: ?>
@@ -535,7 +543,18 @@ if ($categories_res) {
                                     <?php endif; ?>
                                 </td>
                                 <?php if (!$isInventoryRole): ?>
-                                <td style="font-weight: 700; color: #059669;">₹<?= number_format((float)$row['rate'], 2) ?></td>
+                                <td style="font-weight: 700; color: #059669;">
+                                    <?php if (($row['calculation_mode'] ?? '') === 'per_meter'): ?>
+                                        <div>₹<?= number_format((float)$row['rate'], 2) ?> <span class="text-muted fw-normal" style="font-size:11px;">/m</span></div>
+                                        <?php if ((float)($row['bundle_rate'] ?? 0) > 0): ?>
+                                            <div class="text-primary" style="font-size:11.5px;">₹<?= number_format((float)$row['bundle_rate'], 2) ?> <span class="text-muted fw-normal">/bdl</span></div>
+                                        <?php endif; ?>
+                                    <?php elseif (($row['calculation_mode'] ?? '') === 'per_bundle'): ?>
+                                        <div>₹<?= number_format((float)$row['rate'], 2) ?> <span class="text-muted fw-normal" style="font-size:11px;">/bdl</span></div>
+                                    <?php else: ?>
+                                        ₹<?= number_format((float)$row['rate'], 2) ?>
+                                    <?php endif; ?>
+                                </td>
                                 <?php endif; ?>
                                 <td class="text-end">
                                     <button type="button" class="btn-history" onclick="openProductHistoryModal(<?= (int)$row['product_id'] ?>)">
@@ -706,6 +725,14 @@ if ($categories_res) {
                 </div>
 
                 <div id="historyContent" style="display:none;">
+                    <!-- Per-Length Stock Breakdown -->
+                    <div id="histLengthSection" class="mb-3 p-3" style="display:none; background:#fff; border:1px solid #e2e8f0; border-radius:10px;">
+                        <div style="font-size:12px; font-weight:700; color:#1E5AA8; margin-bottom:8px;">
+                            <i class="fas fa-ruler-horizontal me-1"></i> Current Stock by Length
+                        </div>
+                        <div id="histLengthBadges" class="d-flex flex-wrap gap-2"></div>
+                    </div>
+
                     <!-- Purchase / Price / Weight / Location History -->
                     <div class="mb-4" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
                         <div style="padding: 14px 18px; border-bottom: 1px solid #e2e8f0; background: #f1f5f9;">
@@ -931,7 +958,9 @@ $('#stockSearchInput, #categoryFilter, #stockStatusFilter').on('input change', f
             const rowStock = $(this).attr('data-stock') || '';
             const isLow = $(this).attr('data-low-stock') === '1';
 
-            const matchSearch = !search || prod.includes(search) || desc.includes(search) || rowCat.includes(search) || loc.includes(search);
+            const matchSearch = !search || (typeof window.smartProductMatch === 'function'
+                ? window.smartProductMatch(`${prod} ${desc} ${rowCat} ${loc}`, search)
+                : (prod.includes(search) || desc.includes(search) || rowCat.includes(search) || loc.includes(search)));
             const matchCat = !cat || rowCat === cat;
             const matchStock = !stockStatus || (stockStatus === 'low_stock' ? isLow : rowStock === stockStatus);
 
@@ -985,6 +1014,22 @@ function openProductHistoryModal(productId) {
                 (p.location_code ? ' · Location: ' + p.location_code : '')
             );
 
+            // Render Length Breakdown
+            const lenSec = document.getElementById('histLengthSection');
+            const lenBadges = document.getElementById('histLengthBadges');
+            if (Array.isArray(res.lengths) && res.lengths.length > 0) {
+                lenBadges.innerHTML = res.lengths.map(lr => {
+                    const q = parseFloat(lr.quantity) || 0;
+                    const cls = q > 0 ? 'bg-success' : (q < 0 ? 'bg-danger' : 'bg-secondary');
+                    const wtTxt = (parseFloat(lr.weight_per_piece) || 0) > 0 ? ` (${lr.weight_per_piece} kg)` : '';
+                    return `<span class="badge ${cls} px-2 py-1" style="font-size:12px;">${escHtml(lr.length_label)}${wtTxt} &mdash; ${q} pcs</span>`;
+                }).join('');
+                lenSec.style.display = '';
+            } else {
+                lenBadges.innerHTML = '';
+                lenSec.style.display = 'none';
+            }
+
             // Render Purchase History
             const pBody = document.getElementById('histPurchaseBody');
             if (!res.purchases || res.purchases.length === 0) {
@@ -993,7 +1038,7 @@ function openProductHistoryModal(productId) {
                 pBody.innerHTML = res.purchases.map(item => `
                     <tr>
                         <td class="px-3 py-2">${escHtml(item.date)}</td>
-                        <td class="px-3 py-2"><strong>${escHtml(item.invoice_number)}</strong></td>
+                        <td class="px-3 py-2"><strong>${escHtml(item.invoice_number)}</strong>${item.length_label ? ` <span class="badge bg-info text-dark" style="font-size:10.5px;">${escHtml(item.length_label)}</span>` : ''}</td>
                         <td class="px-3 py-2">${escHtml(item.supplier)}</td>
                         <td class="px-3 py-2"><span class="badge bg-success">+${item.quantity}</span></td>
                         <td class="px-3 py-2">${item.weight > 0 ? item.weight.toFixed(2) + ' kg' : '—'}</td>

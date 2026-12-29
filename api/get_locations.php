@@ -14,12 +14,47 @@ if (!isset($_SESSION['user'])) {
 $code = isset($_GET['code']) ? strtoupper(trim($_GET['code'])) : '';
 $grid = isset($_GET['grid']) ? strtoupper(trim($_GET['grid'])) : '';
 
+// Ensure product_locations has capacity column
+$capCheck = @$conn->query("SELECT capacity FROM product_locations LIMIT 1");
+if (!$capCheck) {
+    @$conn->query("ALTER TABLE product_locations ADD COLUMN capacity DOUBLE DEFAULT 0");
+}
+
+function fetchLocationProducts($conn, $locEsc) {
+    $products = [];
+    $res = $conn->query("
+        SELECT p.product_id, p.product_name, p.calculation_mode,
+               COALESCE(p.standard_size, '') AS size,
+               COALESCE(SUM(pl.quantity), 0) AS qty,
+               COALESCE(MAX(pl.capacity), 0) AS capacity
+        FROM product_locations pl
+        INNER JOIN products p ON p.product_id = pl.product_id
+        WHERE UPPER(pl.location_code) = '$locEsc'
+        GROUP BY p.product_id, p.product_name, p.calculation_mode, p.standard_size
+        ORDER BY p.product_name ASC
+    ");
+    if ($res) {
+        while ($item = $res->fetch_assoc()) {
+            $products[] = [
+                'product_id' => (int)$item['product_id'],
+                'product_name' => $item['product_name'],
+                'calculation_mode' => $item['calculation_mode'],
+                'size' => $item['size'],
+                'qty' => (float)$item['qty'],
+                'capacity' => (float)$item['capacity']
+            ];
+        }
+    }
+    return $products;
+}
+
 function fetchGridProducts($conn, $locEsc, $gridEsc) {
     $products = [];
     $res = $conn->query("
         SELECT p.product_id, p.product_name, p.calculation_mode,
                COALESCE(p.standard_size, '') AS size,
-               COALESCE(pl.quantity, 0) AS qty
+               COALESCE(pl.quantity, 0) AS qty,
+               COALESCE(pl.capacity, 0) AS capacity
         FROM product_locations pl
         INNER JOIN products p ON p.product_id = pl.product_id
         WHERE UPPER(pl.location_code) = '$locEsc' AND UPPER(pl.grid_code) = '$gridEsc' AND pl.quantity > 0
@@ -32,7 +67,8 @@ function fetchGridProducts($conn, $locEsc, $gridEsc) {
                 'product_name' => $item['product_name'],
                 'calculation_mode' => $item['calculation_mode'],
                 'size' => $item['size'],
-                'qty' => (float)$item['qty']
+                'qty' => (float)$item['qty'],
+                'capacity' => (float)$item['capacity']
             ];
         }
     }
@@ -67,38 +103,16 @@ if ($code !== '') {
         exit;
     }
 
-    // Fetch all grids inside this location
-    $grids = [];
-    $totalCap = 0;
-    $totalUsed = 0;
-    $allProducts = [];
-    $gRes = $conn->query("SELECT * FROM warehouse_grids WHERE UPPER(location_code) = '$codeEsc' ORDER BY id ASC");
-    if ($gRes) {
-        while ($g = $gRes->fetch_assoc()) {
-            $gEsc = $conn->real_escape_string($g['grid_code']);
-            $gProds = fetchGridProducts($conn, $codeEsc, $gEsc);
-            $gUsed = array_sum(array_column($gProds, 'qty'));
-            $gCap = max(1, (int)($g['capacity'] ?? 500));
-            $gStatus = ($gUsed <= 0) ? 'empty' : (($gUsed < $gCap) ? 'partial' : 'occupied');
+    // Product-wise location summary (no grid dependency)
+    $allProducts = fetchLocationProducts($conn, $codeEsc);
+    $totalUsed = array_sum(array_column($allProducts, 'qty'));
+    $sumProdCap = array_sum(array_column($allProducts, 'capacity'));
+    $locCap = $sumProdCap > 0 ? $sumProdCap : (float)($row['capacity'] ?? 500);
 
-            $g['used_units'] = $gUsed;
-            $g['status'] = $gStatus;
-            $g['products'] = $gProds;
-            $grids[] = $g;
-
-            $totalCap += $gCap;
-            $totalUsed += $gUsed;
-            foreach ($gProds as $gp) {
-                $gp['grid_code'] = $g['grid_code'];
-                $allProducts[] = $gp;
-            }
-        }
-    }
-
-    $row['grids'] = $grids;
-    $row['capacity'] = $totalCap > 0 ? $totalCap : (int)($row['capacity'] ?? 500);
+    $row['grids'] = [];
+    $row['capacity'] = $locCap;
     $row['used_units'] = $totalUsed;
-    $row['status'] = ($totalUsed <= 0) ? 'empty' : (($totalUsed < $row['capacity']) ? 'partial' : 'occupied');
+    $row['status'] = ($totalUsed <= 0) ? 'empty' : (($locCap > 0 && $totalUsed >= $locCap) ? 'occupied' : 'partial');
     $row['products'] = $allProducts;
     echo json_encode(['status' => 'success', 'data' => $row]);
     exit;

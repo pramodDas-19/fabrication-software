@@ -72,8 +72,31 @@ if (isset($_SESSION['user']['id']) && isset($conn)) {
 
   @media (max-width: 991.98px) {
     .header {
-      left: 0;
-      padding: 0 16px;
+      left: 0 !important;
+      padding: 0 12px !important;
+    }
+    .header-left-title {
+      min-width: 0;
+      flex: 1;
+      gap: 10px;
+      overflow: hidden;
+    }
+    #mobile_btn.mobile_btn {
+      position: static !important;
+      flex: 0 0 auto !important;
+      margin: 0 !important;
+      width: 36px !important;
+      height: 36px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+    .header-brand-tag {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 12px;
+      min-width: 0;
     }
   }
 
@@ -349,6 +372,11 @@ if (isset($_SESSION['user']['id']) && isset($conn)) {
         <div class="notif-list" id="notifList">
           <div style="padding:20px; text-align:center; color:#64748B; font-size:12px;">Loading notifications...</div>
         </div>
+        <div style="padding:10px 14px; border-top:1px solid #E2E8F0; background:#F8FAFC; text-align:center;">
+          <a href="<?= $view_path ?>notifications/notifications.php" style="font-size:12.5px; font-weight:700; color:#1E5AA8; text-decoration:none;">
+            View All Notifications &rarr;
+          </a>
+        </div>
       </div>
     </div>
 
@@ -422,6 +450,12 @@ if (isset($_SESSION['user']['id']) && isset($conn)) {
     const fd = new URLSearchParams();
     fd.append('action', action);
     Object.keys(payload || {}).forEach(k => fd.append(k, payload[k]));
+    if (action === 'mark_read' && navigator.sendBeacon) {
+      const blob = new Blob([fd.toString()], { type: 'application/x-www-form-urlencoded' });
+      if (navigator.sendBeacon('/api/notification_action.php', blob)) {
+        return Promise.resolve();
+      }
+    }
     return fetch('/api/notification_action.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -431,7 +465,7 @@ if (isset($_SESSION['user']['id']) && isset($conn)) {
   }
 
   function loadNotifications() {
-    fetch('/api/get_notifications.php')
+    fetch('/api/get_notifications.php?_=' + Date.now(), { cache: 'no-store' })
       .then(r => r.json())
       .then(res => {
         currentNotifs = (res && res.status === 'success') ? (res.notifications || []) : [];
@@ -493,7 +527,9 @@ if (isset($_SESSION['user']['id']) && isset($conn)) {
   if (bellBtn && dropdown) {
     bellBtn.addEventListener('click', function(e) {
       e.stopPropagation();
+      const willOpen = !dropdown.classList.contains('open');
       dropdown.classList.toggle('open');
+      if (willOpen) loadNotifications();
     });
     document.addEventListener('click', function(e) {
       if (wrap && !wrap.contains(e.target)) {
@@ -501,6 +537,9 @@ if (isset($_SESSION['user']['id']) && isset($conn)) {
       }
     });
     loadNotifications();
+    setInterval(function() {
+      if (!document.hidden) loadNotifications();
+    }, 15000);
   }
 })();
 </script>

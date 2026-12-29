@@ -3,6 +3,7 @@ if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/erp_enhancements_helper.php';
 
 if (!isset($_SESSION['user']) || !isset($_SESSION['user']['id'])) {
     echo "Unauthorized access.";
@@ -114,6 +115,7 @@ try {
             : ($base_price + $adjustment);
 
         $length_label = trim((string)($_POST['length_label'][$i] ?? ''));
+        $sell_by = trim((string)($_POST['sell_by'][$i] ?? ''));
         $item_description = trim((string)($_POST['item_description'][$i] ?? ''));
         $amount = (isset($_POST['subtotal'][$i]) && $_POST['subtotal'][$i] !== '' && floatval($_POST['subtotal'][$i]) > 0)
             ? floatval($_POST['subtotal'][$i])
@@ -123,6 +125,7 @@ try {
             'product_id'       => $product_id,
             'mode'             => $mode,
             'length_label'     => $length_label,
+            'sell_by'          => $sell_by,
             'item_description' => $item_description,
             'qty'              => $qty,
             'base_price'       => $base_price,
@@ -211,6 +214,7 @@ try {
 
     foreach ($items as $item) {
         $lenEsc = $conn->real_escape_string($item['length_label'] ?? '');
+        $sellByEsc = $conn->real_escape_string($item['sell_by'] ?? '');
         $descEsc = $conn->real_escape_string($item['item_description'] ?? '');
         $conn->query("
             INSERT INTO quotation_items
@@ -219,6 +223,7 @@ try {
                 product_id,
                 mode,
                 length_label,
+                sell_by,
                 item_description,
                 quantity,
                 base_price,
@@ -234,6 +239,7 @@ try {
                 '{$item['product_id']}',
                 '{$item['mode']}',
                 '$lenEsc',
+                '$sellByEsc',
                 '$descEsc',
                 '{$item['qty']}',
                 '{$item['base_price']}',
@@ -302,6 +308,7 @@ try {
     }
 
     $conn->commit();
+    logActivity($conn, 'Quotations', "Created quotation $quotation_number", '', "₹" . number_format((float)$grand_total, 2) . " (" . count($items) . " items)");
 
     header("Location: quotation_list.php?id=".$quotation_id);
     exit;

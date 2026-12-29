@@ -1,15 +1,14 @@
 <?php
 header('Content-Type: application/json');
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/rbac_helper.php';
+require_once __DIR__ . '/../src/config/approval_challan_helper.php';
 
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
 
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
-    exit;
-}
+requireRoles(['admin', 'manager'], true);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode(['status' => 'error', 'message' => 'Invalid request method.']);
@@ -29,6 +28,11 @@ $specifications = trim($conn->real_escape_string($_POST['specifications'] ?? '')
 $colour        = trim($conn->real_escape_string($_POST['colour'] ?? ''));
 $basePrice     = (float)($_POST['base_price'] ?? 0);
 $sellingPrice  = (float)($_POST['selling_price'] ?? 0);
+$bundleRate    = (float)($_POST['bundle_rate'] ?? 0);
+$standardLen   = (float)($_POST['standard_length'] ?? 0);
+$productCode   = trim($conn->real_escape_string($_POST['product_code'] ?? ''));
+$stockThresh   = (int)($_POST['stock_threshold'] ?? 50);
+if ($stockThresh < 0) $stockThresh = 50;
 $priceUnit     = trim($conn->real_escape_string($_POST['price_unit'] ?? ''));
 $description   = trim($conn->real_escape_string($_POST['description'] ?? ''));
 $orderingInstructions = trim($conn->real_escape_string($_POST['ordering_instructions'] ?? ''));
@@ -124,18 +128,65 @@ if (isset($_FILES['product_image']) && !empty($_FILES['product_image']['name']) 
     }
 }
 
+// If non-Admin (Manager or Inventory), route product creation to Centralized Admin Approval
+if (!isAdminRole()) {
+    $proposed = [
+        'category_id' => $categoryId,
+        'subcategory_id' => $subcategoryId > 0 ? $subcategoryId : null,
+        'product_name' => $_POST['product_name'] ?? '',
+        'brand_name' => $_POST['brand'] ?? '',
+        'product_code' => $_POST['product_code'] ?? '',
+        'calculation_mode' => $measurementMethod,
+        'size' => $_POST['size'] ?? '',
+        'standard_size' => $_POST['standard_size'] ?? '',
+        'standard_length' => $standardLen,
+        'weight' => $_POST['weight_per_piece'] ?? '',
+        'specifications' => $_POST['specifications'] ?? '',
+        'colour' => $_POST['colour'] ?? '',
+        'rate' => $sellingPrice,
+        'base_price' => $basePrice,
+        'bundle_rate' => $bundleRate,
+        'price_unit' => $priceUnit,
+        'stock_threshold' => $stockThresh,
+        'description' => $_POST['description'] ?? '',
+        'ordering_instructions' => $_POST['ordering_instructions'] ?? '',
+        'delivery_instructions' => $_POST['delivery_instructions'] ?? '',
+        'locations' => $locationEntries,
+    ];
+    $apr = createApprovalRequest(
+        $conn,
+        'New Product Creation',
+        'products',
+        0,
+        [],
+        $proposed,
+        'New product request: ' . ($_POST['product_name'] ?? '')
+    );
+    if ($apr['success']) {
+        echo json_encode([
+            'status' => 'pending_approval',
+            'message' => 'Product submitted for Admin approval (' . $apr['request_number'] . ').',
+            'request_number' => $apr['request_number']
+        ]);
+    } else {
+        echo json_encode(['status' => 'error', 'message' => $apr['message']]);
+    }
+    exit;
+}
+
 $subcategoryValue = $subcategoryId > 0 ? $subcategoryId : 'NULL';
+$bundleRateSql = $bundleRate > 0 ? $bundleRate : 'NULL';
 
 $sql = "INSERT INTO products
         (category_id, subcategory_id, product_name, calculation_mode, brand_name, quality_grade,
          quantity, weight, size, standard_size, specifications, colour,
-         rate, base_price, price_unit, description, ordering_instructions, delivery_instructions,
-         location_code, zone, image)
+         rate, base_price, bundle_rate, price_unit, stock_threshold, description, ordering_instructions, delivery_instructions,
+         location_code, zone, image, is_active)
         VALUES
         ($categoryId, $subcategoryValue, '$productName', '$measurementMethod', '$brand', '$qualityGrade',
          $totalQuantity, '$weightPerPiece', '$size', '$standardSize', '$specifications', '$colour',
-         $sellingPrice, $basePrice, '$priceUnit', '$description', '$orderingInstructions', '$deliveryInstructions',
-         '$storageLocation', '$zone', '$imgFile')";
+         $sellingPrice, $basePrice, $bundleRateSql, '$priceUnit', $stockThresh, '$description', '$orderingInstructions', '$deliveryInstructions',
+         '$storageLocation', '$zone', '$imgFile', 1)";
 
 if ($conn->query($sql)) {
     $newProductId = $conn->insert_id();
@@ -146,6 +197,8 @@ if ($conn->query($sql)) {
             $conn->query("UPDATE warehouse_locations SET status = 'occupied', used_units = used_units + {$entry['qty']} WHERE location_code = '{$entry['code']}'");
         }
     }
+
+    logActivity($conn, 'Products', "Added product #$newProductId: $productName", '', "Rate: ₹" . number_format((float)$sellingPrice, 2) . ", Qty: $totalQuantity");
 
     echo json_encode([
         'status' => 'success',

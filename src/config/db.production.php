@@ -8,10 +8,13 @@
 // Your local `src/config/db.php` (SQLite) stays completely untouched — the two files are
 // kept separate on purpose so nothing about local dev ever changes.
 
+date_default_timezone_set('Asia/Kolkata');
+mysqli_report(MYSQLI_REPORT_OFF);
+
 $mysql_host = 'localhost';
-$mysql_user = 'YOUR_DB_USERNAME';
-$mysql_pass = 'YOUR_DB_PASSWORD';
-$mysql_db   = 'YOUR_DB_NAME';
+$mysql_user = 'u444585826_omsai';
+$mysql_pass = 'Z?A+$Y|7j';
+$mysql_db   = 'u444585826_omsai';
 
 // The app calls ->insert_id(), ->error(), ->errno() as METHODS everywhere (that's how the
 // local SQLite shim exposes them). Real mysqli exposes these as PROPERTIES instead, so a

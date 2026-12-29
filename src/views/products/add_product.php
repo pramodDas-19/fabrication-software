@@ -1,13 +1,11 @@
 <?php
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/rbac_helper.php';
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
-
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo "Unauthorized access.";
-    exit;
-}
+requireRoles(['admin', 'manager']);
+$isAdminUser = isAdminRole();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -108,8 +106,8 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
 <div class="content">
 <div class="page-header">
     <div class="page-title">
-        <h4>Add Product</h4>
-        <h6>Create new product with complete profile</h6>
+        <h4>Category &amp; Add Product</h4>
+        <h6>Step 1: Select or create category &bull; Step 2: Add product details<?= !$isAdminUser ? ' (Submits for Admin Approval)' : '' ?></h6>
     </div>
 </div>
 
@@ -117,39 +115,66 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     <div class="card-body">
         <form id="productForm" method="post" enctype="multipart/form-data">
             
-            <!-- Basic Information -->
-            <div class="form-section">
-                <div class="form-section-title">Basic Information</div>
-                <div class="row">
-                    <div class="col-lg-4 col-sm-6 col-12">
+            <!-- Step 1: Category & Sub-Category -->
+            <div class="form-section" style="border-left: 4px solid #1E5AA8;">
+                <div class="form-section-title d-flex justify-content-between align-items-center">
+                    <span>Step 1: Select or Create Category <span class="required-field">*</span></span>
+                    <span class="badge bg-primary" id="step1StatusBadge">Select a category to continue</span>
+                </div>
+                <div class="row align-items-end">
+                    <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Category <span class="required-field">*</span></label>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="mb-0">Category <span class="required-field">*</span></label>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold" data-bs-toggle="modal" data-bs-target="#newCategoryModal">
+                                    <i class="fas fa-plus-circle me-1"></i>Create New Category
+                                </button>
+                            </div>
                             <select name="category_id" id="category_select" class="form-control select2" required>
                                 <option value="">Select Category</option>
                             </select>
                         </div>
                     </div>
 
-                    <div class="col-lg-4 col-sm-6 col-12">
+                    <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Sub-Category (Optional)</label>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="mb-0">Sub-Category (Optional)</label>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold" id="btnOpenNewSubcatModal" disabled>
+                                    <i class="fas fa-plus-circle me-1"></i>Create New Sub-Category
+                                </button>
+                            </div>
                             <select name="subcategory_id" id="subcategory_select" class="form-control select2">
                                 <option value="">Select Sub-Category</option>
                             </select>
                         </div>
                     </div>
+                </div>
+            </div>
 
-                    <div class="col-lg-4 col-sm-6 col-12">
+            <!-- Step 2: Product Details (Unlocked after Category selection) -->
+            <div id="step2ProductWrapper" style="opacity:0.55; pointer-events:none; transition: opacity 0.2s ease;">
+            <div class="form-section">
+                <div class="form-section-title">Step 2: Basic Product Details</div>
+                <div class="row">
+                    <div class="col-lg-5 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Product Name <span class="required-field">*</span></label>
                             <input type="text" name="product_name" class="form-control" required placeholder="e.g., MS Channel 100x50mm">
                         </div>
                     </div>
 
-                    <div class="col-lg-12 col-sm-12 col-12">
+                    <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
                             <label>Brand</label>
                             <input type="text" name="brand" class="form-control" placeholder="e.g., Tata Steel, JSW">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-3 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Product Code / SKU</label>
+                            <input type="text" name="product_code" class="form-control" placeholder="Optional SKU">
                         </div>
                     </div>
                 </div>
@@ -270,6 +295,27 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         </div>
                     </div>
 
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Standard Length (ft / m)</label>
+                            <input type="number" step="0.01" min="0" name="standard_length" id="standard_length" class="form-control" placeholder="e.g., 20 (ft) or 15 (m)">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12">
+                        <div class="form-group">
+                            <label>Low Stock Threshold</label>
+                            <input type="number" step="1" min="0" name="stock_threshold" id="stock_threshold" class="form-control" value="50" placeholder="Default 50">
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 col-sm-6 col-12" id="bundleRateGroup" style="display:none;">
+                        <div class="form-group">
+                            <label>Full Bundle / Roll Rate (₹)</label>
+                            <input type="number" step="0.01" min="0" name="bundle_rate" id="bundle_rate" class="form-control" placeholder="₹ Full Bundle Rate">
+                        </div>
+                    </div>
+
                     <div class="col-12">
                         <div id="weightCostPreview" class="alert alert-info py-2 px-3 mt-2" style="display:none; font-size: 13px;">
                             <i class="fas fa-calculator me-1"></i> <strong>Calculated Estimated Piece Price:</strong> <span id="previewCalculatedPrice" class="text-primary fw-bold">₹0.00</span> (<span id="previewFormula"></span>)
@@ -347,37 +393,71 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                 </button>
             </div>
 
-            <!-- Product Images -->
-            <div class="form-section">
-                <div class="form-section-title">Product Images</div>
-                <div class="row">
-                    <div class="col-lg-12">
-                        <div class="form-group">
-                            <label>Primary Image</label>
-                            <div class="image-upload-area" onclick="document.getElementById('product_image').click()">
-                                <input type="file" name="product_image" id="product_image" accept="image/*" style="display: none;" onchange="previewImage(this)">
-                                <div id="imagePreview">
-                                    <img src="<?= $assets_path ?>img/icons/upload.svg" alt="upload" style="width: 48px; margin-bottom: 12px;">
-                                    <h4>Drag and drop or click to upload</h4>
-                                    <p style="color: #999; font-size: 12px;">Supports: JPG, PNG, GIF (Max 5MB)</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <!-- Form Actions -->
             <div class="row">
                 <div class="col-lg-12">
                     <div class="form-group" style="text-align: right; margin-top: 20px;">
-                        <button type="submit" name="add" class="btn btn-submit me-2">Save Product</button>
-                        <a href="productlist.php" class="btn btn-cancel">Cancel</a>
+                        <button type="submit" name="add" class="btn btn-submit me-2"><?= $isAdminUser ? 'Save Product' : 'Submit for Admin Approval' ?></button>
+                        <a href="price_list.php" class="btn btn-cancel">Cancel</a>
                     </div>
                 </div>
             </div>
+            </div><!-- /#step2ProductWrapper -->
 
         </form>
+    </div>
+</div>
+
+<!-- Create New Category Modal -->
+<div class="modal fade" id="newCategoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header" style="background:linear-gradient(135deg,#1E5AA8,#F08A2E);color:#fff;">
+                <h5 class="modal-title text-white"><i class="fas fa-folder-plus me-2"></i>Create New Category</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Category Name <span class="text-danger">*</span></label>
+                    <input type="text" id="newCategoryNameInput" class="form-control" placeholder="e.g., Roofing Sheets">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-bold">Description (Optional)</label>
+                    <textarea id="newCategoryDescInput" class="form-control" rows="2" placeholder="Optional category notes"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveNewCategoryBtn">Create Category</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create New Sub-Category Modal -->
+<div class="modal fade" id="newSubcategoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header" style="background:linear-gradient(135deg,#1E5AA8,#F08A2E);color:#fff;">
+                <h5 class="modal-title text-white"><i class="fas fa-sitemap me-2"></i>Create New Sub-Category</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2 text-muted small">Parent Category: <strong id="subcatParentNameLabel">-</strong></div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Sub-Category Name <span class="text-danger">*</span></label>
+                    <input type="text" id="newSubcategoryNameInput" class="form-control" placeholder="e.g., Colour Coated">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-bold">Description (Optional)</label>
+                    <textarea id="newSubcategoryDescInput" class="form-control" rows="2" placeholder="Optional notes"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveNewSubcategoryBtn">Create Sub-Category</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -403,7 +483,7 @@ function escapeHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function loadCategoryOptions() {
+function loadCategoryOptions(selectedCatId = null, selectedSubId = null) {
     $.getJSON('/api/get_categories.php', function(res) {
         if (res.status !== 'success') {
             return;
@@ -414,7 +494,15 @@ function loadCategoryOptions() {
         categoriesData.forEach(cat => {
             catSelect.append(`<option value="${cat.id}">${escapeHtml(cat.name)}</option>`);
         });
-        catSelect.trigger('change.select2');
+        if (selectedCatId) {
+            catSelect.val(String(selectedCatId));
+        }
+        catSelect.trigger('change');
+        if (selectedSubId) {
+            setTimeout(() => {
+                $('#subcategory_select').val(String(selectedSubId)).trigger('change.select2');
+            }, 60);
+        }
     });
 }
 
@@ -469,7 +557,7 @@ $(document).ready(function() {
         }
     });
 
-    // Load subcategories based on category selection
+    // Load subcategories based on category selection & unlock Step 2
     $('#category_select').on('change', function() {
         const categoryId = $(this).val();
         const subcatSelect = $('#subcategory_select');
@@ -480,8 +568,75 @@ $(document).ready(function() {
             (category.subcategories || []).forEach(sub => {
                 subcatSelect.append(`<option value="${sub.id}">${escapeHtml(sub.name)}</option>`);
             });
+            $('#step2ProductWrapper').css({ opacity: 1, pointerEvents: 'auto' });
+            $('#step1StatusBadge').removeClass('bg-primary').addClass('bg-success').text('Category Ready: ' + category.name);
+            $('#btnOpenNewSubcatModal').prop('disabled', false);
+        } else {
+            $('#step2ProductWrapper').css({ opacity: 0.55, pointerEvents: 'none' });
+            $('#step1StatusBadge').removeClass('bg-success').addClass('bg-primary').text('Select a category to continue');
+            $('#btnOpenNewSubcatModal').prop('disabled', true);
         }
         subcatSelect.trigger('change.select2');
+    });
+
+    // Open New Sub-Category modal
+    $('#btnOpenNewSubcatModal').on('click', function() {
+        const catId = $('#category_select').val();
+        const catName = $('#category_select option:selected').text();
+        if (!catId) return;
+        $('#subcatParentNameLabel').text(catName);
+        $('#newSubcategoryNameInput').val('');
+        $('#newSubcategoryDescInput').val('');
+        new bootstrap.Modal(document.getElementById('newSubcategoryModal')).show();
+    });
+
+    // Save New Category
+    $('#saveNewCategoryBtn').on('click', function() {
+        const name = $('#newCategoryNameInput').val().trim();
+        const desc = $('#newCategoryDescInput').val().trim();
+        if (!name) {
+            Swal ? Swal.fire('Required', 'Please enter a category name.', 'warning') : alert('Please enter a category name.');
+            return;
+        }
+        const btn = $(this).prop('disabled', true);
+        $.post('/api/save_category.php', { category_name: name, description: desc }, function(res) {
+            btn.prop('disabled', false);
+            if (res.status === 'success') {
+                bootstrap.Modal.getInstance(document.getElementById('newCategoryModal')).hide();
+                $('#newCategoryNameInput').val('');
+                $('#newCategoryDescInput').val('');
+                loadCategoryOptions(res.category_id);
+            } else {
+                typeof Swal !== 'undefined' ? Swal.fire('Duplicate / Error', res.message, 'error') : alert(res.message);
+            }
+        }, 'json').fail(function() {
+            btn.prop('disabled', false);
+            alert('Failed to create category.');
+        });
+    });
+
+    // Save New Sub-Category
+    $('#saveNewSubcategoryBtn').on('click', function() {
+        const catId = $('#category_select').val();
+        const name = $('#newSubcategoryNameInput').val().trim();
+        const desc = $('#newSubcategoryDescInput').val().trim();
+        if (!catId || !name) {
+            typeof Swal !== 'undefined' ? Swal.fire('Required', 'Please enter a sub-category name.', 'warning') : alert('Please enter a sub-category name.');
+            return;
+        }
+        const btn = $(this).prop('disabled', true);
+        $.post('/api/save_subcategory.php', { category_id: catId, subcategory_name: name, description: desc }, function(res) {
+            btn.prop('disabled', false);
+            if (res.status === 'success') {
+                bootstrap.Modal.getInstance(document.getElementById('newSubcategoryModal')).hide();
+                loadCategoryOptions(catId, res.subcategory_id);
+            } else {
+                typeof Swal !== 'undefined' ? Swal.fire('Duplicate / Error', res.message, 'error') : alert(res.message);
+            }
+        }, 'json').fail(function() {
+            btn.prop('disabled', false);
+            alert('Failed to create sub-category.');
+        });
     });
 
     // Form submission
@@ -515,7 +670,22 @@ $(document).ready(function() {
             dataType: 'json'
         }).done(function(res) {
             if (res.status === 'success') {
-                window.location.href = 'productlist.php';
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire('Saved!', res.message, 'success').then(() => {
+                        window.location.href = '<?= $isAdminUser ? "productlist.php" : "price_list.php" ?>';
+                    });
+                } else {
+                    window.location.href = '<?= $isAdminUser ? "productlist.php" : "price_list.php" ?>';
+                }
+            } else if (res.status === 'pending_approval') {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire('Submitted for Admin Approval', res.message, 'info').then(() => {
+                        window.location.href = 'price_list.php';
+                    });
+                } else {
+                    alert(res.message);
+                    window.location.href = 'price_list.php';
+                }
             } else {
                 alert('Error: ' + res.message);
                 submitBtn.prop('disabled', false);
@@ -526,18 +696,24 @@ $(document).ready(function() {
         });
     });
 
-    $('#weight_per_piece, #base_price').on('input', updateWeightCostPreview);
+    $('#weight_per_piece, #base_price, #standard_length').on('input', updateWeightCostPreview);
 });
 
 function updateWeightCostPreview() {
     const method = $('input[name="measurement_method"]:checked').val();
     const wt = parseFloat($('#weight_per_piece').val()) || 0;
     const rate = parseFloat($('#base_price').val()) || 0;
+    const stdLen = parseFloat($('#standard_length').val()) || 0;
 
     if (method === 'weight_x_cost' && wt > 0 && rate > 0) {
         const pieceCost = (wt * rate).toFixed(2);
         $('#previewCalculatedPrice').text('₹' + pieceCost);
         $('#previewFormula').text(wt + ' kg × ₹' + rate.toFixed(2) + '/kg');
+        $('#weightCostPreview').slideDown(150);
+    } else if (method === 'per_foot' && stdLen > 0 && rate > 0) {
+        const pieceCost = (stdLen * rate).toFixed(2);
+        $('#previewCalculatedPrice').text('₹' + pieceCost);
+        $('#previewFormula').text(stdLen + ' ft × ₹' + rate.toFixed(2) + '/ft');
         $('#weightCostPreview').slideDown(150);
     } else {
         $('#weightCostPreview').slideUp(150);
@@ -553,6 +729,13 @@ function selectMeasurementMethod(method, element) {
     
     // Check the radio button
     $(element).find('input[type="radio"]').prop('checked', true);
+
+    // Toggle bundle rate field
+    if (method === 'per_bundle' || method === 'per_meter') {
+        $('#bundleRateGroup').show();
+    } else {
+        $('#bundleRateGroup').hide();
+    }
 
     // Auto-sync price unit dropdown
     const unitMap = {

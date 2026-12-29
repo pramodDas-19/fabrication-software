@@ -1,6 +1,7 @@
 <?php
 include __DIR__ . '/../src/config/db.php';
 require_once __DIR__ . '/../src/config/length_stock_helper.php';
+require_once __DIR__ . '/../src/config/erp_enhancements_helper.php';
 
 header('Content-Type: application/json');
 
@@ -76,9 +77,14 @@ if ($action === 'reject') {
     exit;
 }
 
-if ($action === 'approve') {
-    if (($invoice['approval_status'] ?? '') === 'approved') {
+if (in_array($action, ['approve', 'edit_approved'], true)) {
+    $isEditApproved = ($action === 'edit_approved');
+    if (!$isEditApproved && ($invoice['approval_status'] ?? '') === 'approved') {
         echo json_encode(['status' => 'error', 'message' => 'This purchase invoice has already been approved.']);
+        exit;
+    }
+    if ($isEditApproved && ($invoice['approval_status'] ?? '') !== 'approved') {
+        echo json_encode(['status' => 'error', 'message' => 'Only approved purchase invoices can be edited here.']);
         exit;
     }
 
@@ -127,6 +133,39 @@ if ($action === 'approve') {
             ? $editedInvNum
             : ($invoice['invoice_number'] ?? $invoice['invoice_no'] ?? ('INV-' . $invoiceId));
 
+        // If editing an already-approved purchase, first reverse its previously committed stock
+        if ($isEditApproved) {
+            foreach ($dbItems as $oldItem) {
+                $oldPid = (int)$oldItem['product_id'];
+                $oldQty = (float)$oldItem['quantity'];
+                if ($oldQty <= 0) continue;
+
+                $oldInfo = !empty($oldItem['additional_info']) ? json_decode($oldItem['additional_info'], true) : [];
+                $oldLoc = is_array($oldInfo) ? strtoupper(trim((string)($oldInfo['storage_location'] ?? ''))) : '';
+                $oldGrid = is_array($oldInfo) ? strtoupper(trim((string)($oldInfo['storage_grid'] ?? ''))) : '';
+                $oldLen = is_array($oldInfo) ? trim((string)($oldInfo['length_label'] ?? '')) : '';
+                if ($oldLoc !== '' && $oldLoc !== 'UNASSIGNED' && $oldGrid === '') {
+                    $oldGrid = $oldLoc . '-G1';
+                }
+
+                $conn->query("UPDATE products SET quantity = MAX(0, quantity - $oldQty) WHERE product_id = $oldPid");
+                if ($oldLen !== '') {
+                    upsertProductLengthStock($conn, $oldPid, $oldLen, -$oldQty);
+                }
+                if ($oldLoc !== '' && $oldLoc !== 'UNASSIGNED') {
+                    $oldLocEsc = $conn->real_escape_string($oldLoc);
+                    $oldGridEsc = $conn->real_escape_string($oldGrid);
+                    $conn->query("UPDATE product_locations SET quantity = MAX(0, quantity - $oldQty), updated_at = CURRENT_TIMESTAMP WHERE product_id = $oldPid AND UPPER(location_code) = UPPER('$oldLocEsc') AND UPPER(COALESCE(grid_code, '')) = UPPER('$oldGridEsc')");
+                    if ($oldGrid !== '') {
+                        $conn->query("UPDATE warehouse_grids SET used_units = MAX(0, used_units - $oldQty), status = CASE WHEN used_units - $oldQty <= 0 THEN 'empty' ELSE 'partial' END WHERE UPPER(location_code) = UPPER('$oldLocEsc') AND UPPER(grid_code) = UPPER('$oldGridEsc')");
+                    }
+                    $conn->query("UPDATE warehouse_locations SET used_units = MAX(0, used_units - $oldQty), status = CASE WHEN used_units - $oldQty <= 0 THEN 'empty' ELSE 'partial' END WHERE UPPER(location_code) = UPPER('$oldLocEsc')");
+                }
+                $revNote = $conn->real_escape_string("Purchase Invoice #$invoiceNumber Edit - Stock Reversal" . ($oldLen !== '' ? " [$oldLen]" : ''));
+                $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($oldPid, 'STOCK_ADJUST_OUT', $oldQty, '$revNote')");
+            }
+        }
+
         $recalculatedInvoiceTotal = 0.0;
 
         foreach ($dbItems as $itemId => $item) {
@@ -142,6 +181,8 @@ if ($action === 'approve') {
             $storageLocation = 'UNASSIGNED';
             $storageGrid     = '';
             $lengthLabel     = '';
+            $bundleMeters    = 0.0;
+            $bundleRate      = 0.0;
             $itemNotes       = '';
             if (!empty($item['additional_info'])) {
                 $decoded = json_decode($item['additional_info'], true);
@@ -149,6 +190,8 @@ if ($action === 'approve') {
                     $storageLocation = $decoded['storage_location'] ?? 'UNASSIGNED';
                     $storageGrid     = $decoded['storage_grid'] ?? '';
                     $lengthLabel     = trim((string)($decoded['length_label'] ?? ''));
+                    $bundleMeters    = (float)($decoded['bundle_meters'] ?? 0);
+                    $bundleRate      = (float)($decoded['bundle_rate'] ?? 0);
                     $itemNotes       = $decoded['notes'] ?? '';
                 } else {
                     $itemNotes = $item['additional_info'];
@@ -175,12 +218,23 @@ if ($action === 'approve') {
                 if (isset($ed['length_label']) && trim((string)$ed['length_label']) !== '') {
                     $lengthLabel = normalizeLengthLabel((string)$ed['length_label']);
                 }
+                if (isset($ed['bundle_meters'])) {
+                    $bundleMeters = max(0, (float)$ed['bundle_meters']);
+                }
+                if (isset($ed['bundle_rate'])) {
+                    $bundleRate = max(0, (float)$ed['bundle_rate']);
+                }
+                if ($lengthLabel !== '' && preg_match('/(\d+(?:\.\d+)?)\s*ft/i', $lengthLabel, $lfm)) {
+                    $sizeFt = (float)$lfm[1];
+                }
 
                 // Recalculate line total from edited rate, weight, and quantity
                 if ($isWeightBased && $totalWeight > 0) {
                     $lineTotal = round($totalWeight * $rate, 2);
                 } elseif ($calcMode === 'per_foot' && $sizeFt > 0) {
                     $lineTotal = round($quantity * $sizeFt * $rate, 2);
+                } elseif (in_array($calcMode, ['per_meter', 'per_bundle'], true)) {
+                    $lineTotal = $bundleRate > 0 ? round($quantity * $bundleRate, 2) : ($bundleMeters > 0 ? round($quantity * $bundleMeters * $rate, 2) : round($quantity * $rate, 2));
                 } else {
                     $lineTotal = round($quantity * $rate, 2);
                 }
@@ -189,6 +243,8 @@ if ($action === 'approve') {
                     'storage_location' => $storageLocation,
                     'storage_grid' => $storageGrid,
                     'length_label' => $lengthLabel,
+                    'bundle_meters' => $bundleMeters,
+                    'bundle_rate' => $bundleRate,
                     'notes' => $itemNotes
                 ]);
                 $newInfoEsc = $conn->real_escape_string($newInfo);
@@ -237,7 +293,7 @@ if ($action === 'approve') {
             $gridEscape = $conn->real_escape_string($storageGrid);
             $weightUpdateSql = '';
             $perPcWeight = ($totalWeight > 0 && $quantity > 0) ? round($totalWeight / $quantity, 3) : 0;
-            if (isset($editedItemsMap[$itemId]) && $perPcWeight > 0) {
+            if ($lengthLabel === '' && isset($editedItemsMap[$itemId]) && $perPcWeight > 0) {
                 $weightUpdateSql = ", weight = '$perPcWeight'";
             }
             $conn->query("UPDATE products 
@@ -246,6 +302,18 @@ if ($action === 'approve') {
 
             if ($lengthLabel !== '') {
                 upsertProductLengthStock($conn, $productId, $lengthLabel, $quantity, $perPcWeight, $rate);
+            }
+
+            // 2b. Dual bundle/meter pricing (sealed bundles stay in products.quantity; cut_pieces only gets opened/cut remainders)
+            if ($calcMode === 'per_meter') {
+                if ($bundleRate > 0) {
+                    $conn->query("UPDATE products SET bundle_rate = $bundleRate WHERE product_id = $productId");
+                }
+            } elseif ($calcMode === 'per_bundle') {
+                $effBundleRate = $bundleRate > 0 ? $bundleRate : $rate;
+                if ($effBundleRate > 0) {
+                    $conn->query("UPDATE products SET rate = $effBundleRate, base_price = $effBundleRate, bundle_rate = $effBundleRate WHERE product_id = $productId");
+                }
             }
 
             // 3. Product Location & Grid tracking
@@ -313,10 +381,13 @@ if ($action === 'approve') {
         $conn->query("UPDATE purchase_invoices SET " . implode(', ', $headerUpdates) . " WHERE id = $invoiceId");
 
         $conn->commit();
+        $actVerb = $isEditApproved ? 'Edited approved purchase' : 'Approved purchase';
+        $prevAct = $isEditApproved ? 'Approved' : 'Pending Approval';
+        logActivity($conn, 'Purchase Approvals', "$actVerb #$invoiceNumber", $prevAct, "Committed " . count($dbItems) . " item(s), Total: ₹" . number_format((float)$recalculatedInvoiceTotal, 2));
 
         echo json_encode([
             'status' => 'success',
-            'message' => 'Purchase invoice #' . $invoiceNumber . ' verified, updated & committed to stock! Unified pricing applied.',
+            'message' => ($isEditApproved ? 'Approved purchase invoice #' : 'Purchase invoice #') . $invoiceNumber . ' updated & stock recalculated!',
             'invoice_id' => $invoiceId,
             'grand_total' => $recalculatedInvoiceTotal,
             'items_updated' => count($dbItems)

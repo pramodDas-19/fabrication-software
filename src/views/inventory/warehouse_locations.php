@@ -9,105 +9,141 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
     exit;
 }
 
-// Fetch all grids grouped by location_code with live product counts
-$gridsByLocation = [];
-$totalGrids = 0;
-$occupiedGrids = 0;
-$partialGrids = 0;
-$emptyGrids = 0;
-
-$gridProductCounts = [];
-$gpcRes = $conn->query("SELECT UPPER(location_code) AS loc, UPPER(grid_code) AS grid, COUNT(DISTINCT product_id) AS prod_cnt, COALESCE(SUM(quantity), 0) AS used_qty FROM product_locations WHERE quantity > 0 GROUP BY UPPER(location_code), UPPER(grid_code)");
-if ($gpcRes) {
-    while ($gpc = $gpcRes->fetch_assoc()) {
-        $gridProductCounts[$gpc['loc']][$gpc['grid']] = [
-            'prod_cnt' => (int)$gpc['prod_cnt'],
-            'used_qty' => (float)$gpc['used_qty']
-        ];
-    }
+// Ensure product_locations has capacity column (SQLite + MySQL compatible)
+$capCheck = @$conn->query("SELECT capacity FROM product_locations LIMIT 1");
+if (!$capCheck) {
+    @$conn->query("ALTER TABLE product_locations ADD COLUMN capacity DOUBLE DEFAULT 0");
 }
 
-// Fetch product -> location & grid index for instant product search
+// Fetch product-wise rows per location (merging any legacy grid rows by product_id + location_code)
+$productsByLocation = [];
 $productLocationIndex = [];
 $locProductsText = [];
-$gridProductsText = [];
-$gpIdxRes = $conn->query("
-    SELECT UPPER(pl.location_code) AS loc, UPPER(COALESCE(pl.grid_code, '')) AS grid, p.product_name, pl.quantity
+
+$totalProductEntries = 0;
+$totalCapacityAll = 0;
+$totalQuantityAll = 0;
+$fullOrOverCapCount = 0;
+
+$plRes = $conn->query("
+    SELECT UPPER(pl.location_code) AS loc,
+           p.product_id,
+           p.product_name,
+           COALESCE(p.standard_size, '') AS standard_size,
+           COALESCE(p.calculation_mode, '') AS calculation_mode,
+           COALESCE(SUM(pl.quantity), 0) AS qty,
+           COALESCE(MAX(pl.capacity), 0) AS capacity
     FROM product_locations pl
     INNER JOIN products p ON p.product_id = pl.product_id
     WHERE pl.location_code IS NOT NULL AND pl.location_code != ''
+    GROUP BY UPPER(pl.location_code), p.product_id, p.product_name, p.standard_size, p.calculation_mode
     ORDER BY p.product_name ASC
 ");
-if ($gpIdxRes) {
-    while ($gp = $gpIdxRes->fetch_assoc()) {
-        $locKey = $gp['loc'];
-        $gridKey = $gp['grid'];
-        $pName = trim((string)$gp['product_name']);
-        $pQty = (float)$gp['quantity'];
+
+if ($plRes) {
+    while ($row = $plRes->fetch_assoc()) {
+        $loc = $row['loc'];
+        $qty = (float)$row['qty'];
+        $cap = (float)$row['capacity'];
+        $pName = trim((string)$row['product_name']);
+
+        // Determine row status
+        if ($qty <= 0 && $cap <= 0) {
+            $rowStatus = 'empty';
+        } elseif ($cap > 0 && $qty > $cap) {
+            $rowStatus = 'over';
+            $fullOrOverCapCount++;
+        } elseif ($cap > 0 && $qty >= $cap) {
+            $rowStatus = 'full';
+            $fullOrOverCapCount++;
+        } elseif ($qty <= 0) {
+            $rowStatus = 'empty';
+        } else {
+            $rowStatus = 'available';
+        }
+
+        $item = [
+            'product_id'       => (int)$row['product_id'],
+            'product_name'     => $pName,
+            'standard_size'    => $row['standard_size'],
+            'calculation_mode' => $row['calculation_mode'],
+            'qty'              => $qty,
+            'capacity'         => $cap,
+            'status'           => $rowStatus,
+        ];
+
+        $productsByLocation[$loc][] = $item;
+        $locProductsText[$loc][] = strtolower($pName);
+
         $productLocationIndex[] = [
             'name' => $pName,
-            'loc' => $locKey,
-            'grid' => $gridKey,
-            'qty' => $pQty,
+            'loc'  => $loc,
+            'pid'  => (int)$row['product_id'],
+            'qty'  => $qty,
+            'cap'  => $cap,
         ];
-        $locProductsText[$locKey][] = strtolower($pName);
-        if ($gridKey !== '') {
-            $gridProductsText[$locKey][$gridKey][] = strtolower($pName);
-        }
-    }
-}
 
-$gRes = $conn->query("SELECT * FROM warehouse_grids ORDER BY location_code ASC, id ASC");
-if ($gRes) {
-    while ($g = $gRes->fetch_assoc()) {
-        $lc = strtoupper($g['location_code']);
-        $gc = strtoupper($g['grid_code']);
-        $cap = max(1, (int)($g['capacity'] ?? 500));
-        $used = isset($gridProductCounts[$lc][$gc]) ? $gridProductCounts[$lc][$gc]['used_qty'] : (float)$g['used_units'];
-        $prodCnt = isset($gridProductCounts[$lc][$gc]) ? $gridProductCounts[$lc][$gc]['prod_cnt'] : 0;
-        $status = ($used <= 0) ? 'empty' : (($used < $cap) ? 'partial' : 'occupied');
-
-        $g['capacity'] = $cap;
-        $g['used_units'] = $used;
-        $g['status'] = $status;
-        $g['prod_cnt'] = $prodCnt;
-        $gridsByLocation[$lc][] = $g;
-
-        $totalGrids++;
-        if ($status === 'occupied') $occupiedGrids++;
-        elseif ($status === 'partial') $partialGrids++;
-        else $emptyGrids++;
+        $totalProductEntries++;
+        $totalCapacityAll += $cap;
+        $totalQuantityAll += $qty;
     }
 }
 
 // Fetch all warehouse locations grouped by Row/Zone
 $zones = [];
+$allLocationCodes = [];
 $totalLocations = 0;
+
 $wlRes = $conn->query("SELECT * FROM warehouse_locations ORDER BY row_name ASC, location_code ASC");
 if ($wlRes) {
     while ($wl = $wlRes->fetch_assoc()) {
-        $lc = strtoupper($wl['location_code']);
-        $locGrids = $gridsByLocation[$lc] ?? [];
-        $locCap = 0;
-        $locUsed = 0;
-        $locProdTotal = 0;
-        foreach ($locGrids as $lg) {
-            $locCap += (int)$lg['capacity'];
-            $locUsed += (float)$lg['used_units'];
-            $locProdTotal += (int)$lg['prod_cnt'];
-        }
-        if ($locCap <= 0) $locCap = max(1, (int)($wl['capacity'] ?? 500));
-        $locStatus = ($locUsed <= 0) ? 'empty' : (($locUsed < $locCap) ? 'partial' : 'occupied');
+        $lc = strtoupper(trim($wl['location_code']));
+        $prods = $productsByLocation[$lc] ?? [];
 
-        $wl['grids'] = $locGrids;
-        $wl['total_capacity'] = $locCap;
+        $locUsed = 0;
+        $locCap = 0;
+        $hasOver = false;
+        $hasFull = false;
+
+        foreach ($prods as $p) {
+            $locUsed += $p['qty'];
+            $locCap += $p['capacity'];
+            if ($p['status'] === 'over') $hasOver = true;
+            if ($p['status'] === 'full') $hasFull = true;
+        }
+
+        if ($locCap <= 0) {
+            $locCap = (float)($wl['capacity'] ?? 0);
+        }
+
+        if ($locUsed <= 0) {
+            $locStatus = 'empty';
+        } elseif ($hasOver || ($locCap > 0 && $locUsed > $locCap)) {
+            $locStatus = 'over';
+        } elseif ($locCap > 0 && $locUsed >= $locCap) {
+            $locStatus = 'full';
+        } else {
+            $locStatus = 'available';
+        }
+
+        $wl['products'] = $prods;
         $wl['total_used'] = $locUsed;
+        $wl['total_capacity'] = $locCap;
         $wl['computed_status'] = $locStatus;
-        $wl['prod_cnt'] = $locProdTotal;
 
         $rowName = trim($wl['row_name'] ?: 'General Zone');
         $zones[$rowName][] = $wl;
+        $allLocationCodes[] = $lc;
         $totalLocations++;
+    }
+}
+
+// Fetch all products for the "Reassign Product to Location" dropdown
+$allProductsDropdown = [];
+$prodListRes = $conn->query("SELECT product_id, product_name, standard_size, COALESCE(location_code, '') AS location_code, COALESCE(quantity, 0) AS quantity FROM products ORDER BY product_name ASC");
+if ($prodListRes) {
+    while ($pr = $prodListRes->fetch_assoc()) {
+        $allProductsDropdown[] = $pr;
     }
 }
 ?>
@@ -122,7 +158,7 @@ if ($wlRes) {
         display: grid;
         grid-template-columns: repeat(5, 1fr);
         gap: 14px;
-        margin-bottom: 22px;
+        margin-bottom: 20px;
     }
     @media (max-width: 1100px) { .wl-kpi-grid { grid-template-columns: repeat(3, 1fr); } }
     @media (max-width: 640px) { .wl-kpi-grid { grid-template-columns: repeat(2, 1fr); } }
@@ -131,7 +167,7 @@ if ($wlRes) {
         background: #fff;
         border: 1px solid #e2e8f0;
         border-radius: 12px;
-        padding: 16px 18px;
+        padding: 15px 18px;
         box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
     }
     .wl-kpi-card span {
@@ -149,171 +185,195 @@ if ($wlRes) {
         margin-top: 4px;
         color: #0f172a;
     }
-    .wl-kpi-card.occupied strong { color: #059669; }
-    .wl-kpi-card.partial strong  { color: #d97706; }
-    .wl-kpi-card.empty strong    { color: #64748b; }
-    .wl-kpi-card.grids strong    { color: #1E5AA8; }
+    .wl-kpi-card.accent-blue strong { color: #1E5AA8; }
+    .wl-kpi-card.accent-green strong { color: #059669; }
+    .wl-kpi-card.accent-amber strong { color: #d97706; }
+    .wl-kpi-card.accent-red strong { color: #dc2626; }
 
     /* Filter Bar */
     .wl-filter-bar {
-        background: #fff;
-        border: 1px solid #e2e8f0;
-        border-radius: 12px;
-        padding: 14px 18px;
-        margin-bottom: 24px;
         display: flex;
-        align-items: center;
-        gap: 12px;
         flex-wrap: wrap;
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+        gap: 10px;
+        background: #fff;
+        padding: 14px 16px;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+        margin-bottom: 18px;
+        align-items: center;
     }
-    .wl-filter-bar .search-input { flex: 1; min-width: 240px; border-radius: 8px; }
+    .wl-filter-bar .search-input { flex: 1; min-width: 240px; }
 
-    /* Zone Section */
-    .zone-section {
-        margin-bottom: 26px;
-    }
+    /* Zone Header */
+    .zone-section { margin-bottom: 28px; }
     .zone-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        padding: 10px 16px;
+        background: linear-gradient(135deg, #1E5AA8 0%, #2b6cb0 100%);
+        color: #fff;
+        border-radius: 10px;
         margin-bottom: 14px;
-        padding-bottom: 8px;
-        border-bottom: 2px solid #e2e8f0;
     }
-    .zone-header h5 {
-        margin: 0;
-        font-size: 16px;
-        font-weight: 700;
-        color: #1E5AA8;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
+    .zone-header h5 { margin: 0; font-size: 15px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
 
-    /* Big Location Squares Grid */
+    /* Product-Wise Location Cards Grid */
     .locations-card-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(490px, 1fr));
         gap: 18px;
     }
+    @media (max-width: 640px) {
+        .locations-card-grid { grid-template-columns: 1fr; }
+    }
 
-    .loc-big-card {
+    .loc-card {
         background: #fff;
         border: 1px solid #e2e8f0;
         border-radius: 14px;
         overflow: hidden;
         box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
-        transition: all 0.2s ease;
-        cursor: pointer;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-    }
-    .loc-big-card:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 12px 24px rgba(30, 90, 168, 0.12);
-        border-color: #93c5fd;
     }
 
-    .loc-card-top {
-        padding: 14px 18px;
+    .loc-card-header {
+        padding: 14px 16px;
         background: #f8fafc;
         border-bottom: 1px solid #e2e8f0;
         display: flex;
-        align-items: center;
+        flex-wrap: wrap;
         justify-content: space-between;
-    }
-    .loc-code-badge {
-        font-size: 18px;
-        font-weight: 800;
-        color: #1E5AA8;
-        display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
     }
-    .status-pill {
-        font-size: 11px;
-        font-weight: 700;
-        padding: 3px 9px;
-        border-radius: 20px;
-        text-transform: uppercase;
-    }
-    .status-pill.occupied { background: #dcfce7; color: #15803d; }
-    .status-pill.partial  { background: #fef3c7; color: #b45309; }
-    .status-pill.empty    { background: #f1f5f9; color: #64748b; }
 
-    /* Mini 3x3 Preview Grid inside Big Card */
-    .mini-grid-preview {
-        padding: 16px 18px;
-    }
-    .mini-grid-label {
-        font-size: 11px;
-        font-weight: 700;
-        color: #64748b;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        margin-bottom: 8px;
+    .loc-code-title {
         display: flex;
-        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
     }
-    .mini-squares {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
+    .loc-code-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #0E1A30;
+        color: #fff;
+        font-size: 17px;
+        font-weight: 800;
+        padding: 5px 12px;
+        border-radius: 8px;
+        letter-spacing: 0.02em;
+    }
+    .loc-code-pill i { color: #F97316; font-size: 13px; }
+    .loc-meta-sub { font-size: 12px; color: #64748b; }
+
+    .loc-header-actions {
+        display: flex;
+        align-items: center;
         gap: 6px;
     }
-    .mini-sq {
-        border-radius: 6px;
-        padding: 7px 4px;
-        text-align: center;
-        font-size: 11px;
+
+    .status-pill {
+        font-size: 10.5px;
         font-weight: 700;
-        border: 1px solid transparent;
+        padding: 4px 9px;
+        border-radius: 999px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
     }
-    .mini-sq.empty    { background: #f8fafc; border-color: #e2e8f0; color: #64748b; }
-    .mini-sq.partial  { background: #fef3c7; border-color: #fde68a; color: #92400e; }
-    .mini-sq.occupied { background: #dcfce7; border-color: #86efac; color: #166534; }
-    .mini-sq small { display: block; font-size: 9.5px; font-weight: 600; opacity: 0.85; }
+    .status-pill.available { background: #dbeafe; color: #1d4ed8; }
+    .status-pill.full      { background: #fef3c7; color: #b45309; }
+    .status-pill.over      { background: #fee2e2; color: #b91c1c; }
+    .status-pill.empty     { background: #f1f5f9; color: #64748b; }
+
+    /* Product-Wise Table (matching A1 -> Name | Capacity | Qunt) */
+    .loc-table-wrap {
+        max-height: 430px;
+        overflow-y: auto;
+    }
+    .loc-prod-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+    .loc-prod-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #f1f5f9;
+        color: #334155;
+        font-size: 11.5px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 9px 12px;
+        border-bottom: 1px solid #cbd5e1;
+    }
+    .loc-prod-table tbody td {
+        padding: 8px 12px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+        color: #0f172a;
+    }
+    .loc-prod-table tbody tr:hover {
+        background: #f8fafc;
+    }
+    .loc-prod-table tbody tr.row-highlight {
+        background: #eff6ff !important;
+        outline: 2px solid #1E5AA8;
+    }
+
+    .prod-name-cell {
+        font-weight: 600;
+        color: #0f172a;
+    }
+    .prod-sub-tag {
+        font-size: 11px;
+        color: #64748b;
+        font-weight: 400;
+        display: block;
+    }
+    .num-cell {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+    }
+    .qty-badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-weight: 700;
+        font-size: 12.5px;
+    }
+    .qty-badge.available { background: #ecfdf5; color: #047857; }
+    .qty-badge.full      { background: #fef3c7; color: #b45309; }
+    .qty-badge.over      { background: #fee2e2; color: #b91c1c; }
+    .qty-badge.empty     { background: #f1f5f9; color: #64748b; }
+
+    .mini-bar {
+        height: 4px;
+        background: #e2e8f0;
+        border-radius: 99px;
+        overflow: hidden;
+        margin-top: 4px;
+    }
+    .mini-bar-fill { height: 100%; border-radius: 99px; background: #10b981; }
+    .mini-bar-fill.full { background: #f59e0b; }
+    .mini-bar-fill.over { background: #ef4444; }
 
     .loc-card-footer {
-        padding: 12px 18px;
-        border-top: 1px solid #f1f5f9;
+        padding: 10px 14px;
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
         display: flex;
-        align-items: center;
         justify-content: space-between;
+        align-items: center;
         font-size: 12px;
-        color: #475569;
+        font-weight: 700;
+        color: #334155;
     }
-
-    /* Interactive Grid Map Modal (3x3 Big Squares) */
-    .modal-grid-board {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 12px;
-    }
-    @media (max-width: 768px) { .modal-grid-board { grid-template-columns: repeat(2, 1fr); } }
-
-    .grid-tile {
-        border-radius: 12px;
-        padding: 14px;
-        border: 2px solid #e2e8f0;
-        background: #fff;
-        cursor: pointer;
-        transition: all 0.2s;
-        position: relative;
-    }
-    .grid-tile:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(0,0,0,0.08); }
-    .grid-tile.selected { border-color: #1E5AA8 !important; box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.2); }
-    .grid-tile.empty    { background: #ffffff; border-color: #e2e8f0; }
-    .grid-tile.partial  { background: #fffbeb; border-color: #fcd34d; }
-    .grid-tile.occupied { background: #ecfdf5; border-color: #6ee7b7; }
-
-    .grid-tile-code { font-size: 16px; font-weight: 800; color: #0f172a; }
-    .grid-tile-stats { font-size: 12px; font-weight: 600; color: #475569; margin: 4px 0 8px; }
-    .grid-tile-bar { height: 6px; background: rgba(0,0,0,0.08); border-radius: 99px; overflow: hidden; margin-bottom: 6px; }
-    .grid-tile-fill { height: 100%; background: #1E5AA8; border-radius: 99px; }
-    .grid-tile.occupied .grid-tile-fill { background: #10b981; }
-    .grid-tile.partial .grid-tile-fill  { background: #f59e0b; }
 
     .btn-gradient {
         background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%);
@@ -340,8 +400,8 @@ if ($wlRes) {
     <!-- Page Header -->
     <div class="page-header">
         <div class="page-title">
-            <h4>Warehouse Locations & Grid Map</h4>
-            <h6>Each location is divided into unique storage grids (e.g. A1-G1–A1-G9, A2-G1–A2-G9) with independent capacities & multi-product tracking</h6>
+            <h4>Warehouse Locations (Product-Wise)</h4>
+            <h6>Manage each rack/location with per-product capacity &amp; live stock quantity</h6>
         </div>
         <div class="page-btn">
             <button type="button" class="btn btn-gradient" onclick="openAddLocationModal()">
@@ -352,185 +412,180 @@ if ($wlRes) {
 
     <!-- KPI Row -->
     <div class="wl-kpi-grid">
-        <div class="wl-kpi-card"><span>Total Locations</span><strong><?= $totalLocations ?></strong></div>
-        <div class="wl-kpi-card grids"><span>Total Storage Grids</span><strong><?= $totalGrids ?></strong></div>
-        <div class="wl-kpi-card occupied"><span>Occupied Grids</span><strong><?= $occupiedGrids ?></strong></div>
-        <div class="wl-kpi-card partial"><span>Partial Grids</span><strong><?= $partialGrids ?></strong></div>
-        <div class="wl-kpi-card empty"><span>Empty Grids</span><strong><?= $emptyGrids ?></strong></div>
+        <div class="wl-kpi-card"><span>Total Locations</span><strong><?= number_format($totalLocations) ?></strong></div>
+        <div class="wl-kpi-card accent-blue"><span>Product Assignments</span><strong><?= number_format($totalProductEntries) ?></strong></div>
+        <div class="wl-kpi-card accent-green"><span>Total Capacity</span><strong><?= number_format($totalCapacityAll) ?></strong></div>
+        <div class="wl-kpi-card accent-amber"><span>Total Quantity</span><strong><?= number_format($totalQuantityAll) ?></strong></div>
+        <div class="wl-kpi-card accent-red"><span>Full / Over Cap</span><strong><?= number_format($fullOrOverCapCount) ?></strong></div>
     </div>
 
     <!-- Filter Bar -->
     <div class="wl-filter-bar">
-        <input type="text" id="wlSearchInput" class="form-control search-input" placeholder="Search by product name, location code, grid, or zone...">
-        <select id="wlStatusFilter" class="form-select" style="max-width: 200px;">
+        <input type="text" id="wlSearchInput" class="form-control search-input" placeholder="Search by product name, location code (e.g. A1), or zone...">
+        <select id="wlLocationFilter" class="form-select" style="max-width: 180px;">
+            <option value="">All Locations</option>
+            <?php foreach ($allLocationCodes as $locOpt): ?>
+                <option value="<?= strtolower(htmlspecialchars($locOpt)) ?>"><?= htmlspecialchars($locOpt) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <select id="wlStatusFilter" class="form-select" style="max-width: 180px;">
             <option value="">All Statuses</option>
-            <option value="occupied">Occupied</option>
-            <option value="partial">Partial</option>
+            <option value="available">Available</option>
+            <option value="full">Full (100%)</option>
+            <option value="over">Over Capacity</option>
             <option value="empty">Empty</option>
         </select>
         <button type="button" class="btn btn-outline-secondary" onclick="resetWlFilters()">
             <i class="fas fa-sync-alt"></i> Reset
         </button>
     </div>
+
     <div id="wlProductMatches" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 14px; margin-bottom:16px;"></div>
 
-    <!-- Zone-wise Location Cards -->
-    <?php foreach ($zones as $zoneName => $locList): ?>
-        <div class="zone-section">
-            <div class="zone-header">
-                <h5><i class="fas fa-warehouse"></i> <?= htmlspecialchars($zoneName) ?></h5>
-                <span class="badge bg-light text-dark"><?= count($locList) ?> Locations</span>
+    <!-- Zone-wise Location Cards (Product-Wise Table inside each Location) -->
+    <?php if (empty($zones)): ?>
+        <div class="card p-5 text-center text-muted">
+            <i class="fas fa-warehouse fa-3x mb-3 opacity-50"></i>
+            <h5>No Warehouse Locations Found</h5>
+            <p class="mb-3">Create your first warehouse location (e.g. A1, A2, B1) to start tracking product capacities.</p>
+            <div>
+                <button type="button" class="btn btn-gradient" onclick="openAddLocationModal()">+ Add Location</button>
             </div>
+        </div>
+    <?php else: ?>
+        <?php foreach ($zones as $zoneName => $locList): ?>
+            <div class="zone-section">
+                <div class="zone-header">
+                    <h5><i class="fas fa-warehouse"></i> <?= htmlspecialchars($zoneName) ?></h5>
+                    <span class="badge bg-light text-dark"><?= count($locList) ?> Locations</span>
+                </div>
 
-            <div class="locations-card-grid">
-                <?php foreach ($locList as $loc): 
-                    $lc = htmlspecialchars($loc['location_code']);
-                    $st = $loc['computed_status'];
-                    $pct = $loc['total_capacity'] > 0 ? min(100, round(($loc['total_used'] / $loc['total_capacity']) * 100)) : 0;
-                ?>
-                    <div class="loc-big-card"
-                         data-code="<?= strtolower($lc) ?>"
-                         data-zone="<?= strtolower(htmlspecialchars($zoneName)) ?>"
-                         data-desc="<?= strtolower(htmlspecialchars($loc['description'] ?? '')) ?>"
-                         data-products="<?= htmlspecialchars(implode(' | ', $locProductsText[strtoupper($loc['location_code'])] ?? [])) ?>"
-                         data-status="<?= $st ?>"
-                         onclick="openGridMapModal('<?= $lc ?>')">
-                        <div>
-                            <div class="loc-card-top">
-                                <div class="loc-code-badge">
-                                    <i class="fas fa-map-marker-alt text-danger"></i> <?= $lc ?>
+                <div class="locations-card-grid">
+                    <?php foreach ($locList as $loc):
+                        $lc = htmlspecialchars($loc['location_code']);
+                        $lcId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $loc['location_code']);
+                        $st = $loc['computed_status'];
+                        $stLabel = ($st === 'over') ? 'OVER CAP' : (($st === 'full') ? 'FULL' : (($st === 'available') ? 'AVAILABLE' : 'EMPTY'));
+                        $prods = $loc['products'];
+                        $prodCount = count($prods);
+                    ?>
+                        <div class="loc-card"
+                             id="loc-card-<?= htmlspecialchars($lcId) ?>"
+                             data-code="<?= strtolower($lc) ?>"
+                             data-zone="<?= strtolower(htmlspecialchars($zoneName)) ?>"
+                             data-products="<?= htmlspecialchars(implode(' | ', $locProductsText[strtoupper($loc['location_code'])] ?? [])) ?>"
+                             data-status="<?= $st ?>">
+
+                            <!-- Location Header -->
+                            <div class="loc-card-header">
+                                <div class="loc-code-title">
+                                    <span class="loc-code-pill">
+                                        <i class="fas fa-map-marker-alt"></i> <?= $lc ?>
+                                    </span>
+                                    <div>
+                                        <div class="fw-bold text-dark" style="font-size: 13px;"><?= $prodCount ?> Product<?= $prodCount === 1 ? '' : 's' ?></div>
+                                        <div class="loc-meta-sub"><?= htmlspecialchars($loc['description'] ?: $zoneName) ?></div>
+                                    </div>
                                 </div>
-                                <div class="d-flex align-items-center gap-2">
-                                    <span class="status-pill <?= $st ?>"><?= strtoupper($st) ?></span>
-                                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1"
+
+                                <div class="loc-header-actions">
+                                    <span class="status-pill <?= $st ?>"><?= $stLabel ?></span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2"
+                                            title="Reassign Product to <?= $lc ?>"
+                                            onclick="openAssignProductModal('<?= $lc ?>')">
+                                        <i class="fas fa-exchange-alt"></i> Reassign
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2"
                                             title="Delete Location"
-                                            onclick="event.stopPropagation(); deleteLocation('<?= $lc ?>')">
+                                            onclick="deleteLocation('<?= $lc ?>')">
                                         <i class="fas fa-trash" style="font-size: 11px;"></i>
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="mini-grid-preview">
-                                <div class="mini-grid-label">
-                                    <span>Storage Grids (<?= count($loc['grids']) ?>)</span>
-                                    <span><?= number_format($loc['total_used']) ?> / <?= number_format($loc['total_capacity']) ?> (<?= $pct ?>%)</span>
-                                </div>
-                                <div class="mini-squares">
-                                    <?php foreach ($loc['grids'] as $g):
-                                        $gcUp = strtoupper($g['grid_code']);
-                                        $lcUp = strtoupper($loc['location_code']);
-                                        $gProds = implode(' | ', $gridProductsText[$lcUp][$gcUp] ?? []);
-                                    ?>
-                                        <div class="mini-sq <?= $g['status'] ?>" data-grid-code="<?= strtolower(htmlspecialchars($g['grid_code'])) ?>" data-products="<?= htmlspecialchars($gProds) ?>" title="<?= htmlspecialchars($g['grid_code']) ?>: <?= $g['used_units'] ?>/<?= $g['capacity'] ?>">
-                                            <?= htmlspecialchars($g['grid_code']) ?>
-                                            <small><?= (float)$g['used_units'] ?>/<?= (int)$g['capacity'] ?></small>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="loc-card-footer">
-                            <span><?= htmlspecialchars($loc['description'] ?: 'Click to inspect grids & products') ?></span>
-                            <span style="font-weight: 700; color: #1E5AA8;">Open Map →</span>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        </div>
-    <?php endforeach; ?>
-
-</div>
-</div>
-</div>
-
-<!-- Modal: Interactive Grid Map & Inspector -->
-<div class="modal fade" id="gridMapModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content" style="border-radius: 14px; overflow: hidden;">
-            <div class="modal-header">
-                <div>
-                    <h5 class="modal-title" id="gridMapTitle"><i class="fas fa-th me-2"></i> Location Grid Map</h5>
-                    <small id="gridMapSub" style="opacity: 0.9;"></small>
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body" style="background: #f8fafc; padding: 22px;">
-                <div class="row g-4">
-                    <!-- Left: Visual Grids -->
-                    <div class="col-lg-7">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h6 class="fw-bold text-primary mb-0">Select a Grid Square to View / Edit</h6>
-                            <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="showAddGridForm()">
-                                <i class="fas fa-plus me-1"></i> Add Grid
-                            </button>
-                        </div>
-
-                        <!-- Inline Add Grid Form (hidden by default) -->
-                        <div id="addGridInlineBox" class="card p-3 mb-3 border-primary" style="display:none;">
-                            <div class="row g-2 align-items-end">
-                                <div class="col-md-4">
-                                    <label class="form-label small fw-bold mb-1">Grid Code</label>
-                                    <input type="text" id="newGridCode" class="form-control form-control-sm" placeholder="e.g. AG10">
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="form-label small fw-bold mb-1">Capacity</label>
-                                    <input type="number" id="newGridCap" class="form-control form-control-sm" value="500" min="1">
-                                </div>
-                                <div class="col-md-4 d-flex gap-2">
-                                    <button type="button" class="btn btn-sm btn-primary flex-fill" onclick="submitNewGrid()">Save</button>
-                                    <button type="button" class="btn btn-sm btn-light" onclick="$('#addGridInlineBox').hide()">Cancel</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="modal-grid-board" id="modalGridBoard"></div>
-                    </div>
-
-                    <!-- Right: Selected Grid Inspector -->
-                    <div class="col-lg-5">
-                        <div class="card border-0 shadow-sm p-3" style="border-radius: 12px;">
-                            <div id="gridInspectorEmpty" class="text-center py-5 text-muted">
-                                <i class="fas fa-mouse-pointer fa-2x mb-2"></i>
-                                <div>Click any grid square on the left to view products & edit capacity.</div>
-                            </div>
-                            <div id="gridInspectorPanel" style="display:none;">
-                                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-                                    <div>
-                                        <h5 class="fw-bold mb-0 text-primary" id="inspGridTitle">Grid AG1</h5>
-                                        <small class="text-muted" id="inspGridStats">0 / 500 used</small>
+                            <!-- Product-Wise Table: Name | Capacity | Qunt -->
+                            <div class="loc-table-wrap">
+                                <?php if (empty($prods)): ?>
+                                    <div class="text-center py-4 text-muted" style="font-size: 13px;">
+                                        <i class="fas fa-box-open mb-2 d-block fa-lg opacity-50"></i>
+                                        No products assigned to <strong><?= $lc ?></strong> yet.
                                     </div>
-                                    <span class="status-pill" id="inspGridStatus">EMPTY</span>
-                                </div>
+                                <?php else: ?>
+                                    <table class="loc-prod-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width: 48%;">Name</th>
+                                                <th style="width: 20%; text-align: right;">Capacity</th>
+                                                <th style="width: 20%; text-align: right;">Qunt</th>
+                                                <th style="width: 12%; text-align: center;">Edit</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($prods as $p):
+                                                $pCap = (float)$p['capacity'];
+                                                $pQty = (float)$p['qty'];
+                                                $pSt  = $p['status'];
+                                                $pct  = $pCap > 0 ? min(100, round(($pQty / $pCap) * 100)) : 0;
+                                            ?>
+                                                <tr class="loc-prod-row"
+                                                    data-prod-id="<?= (int)$p['product_id'] ?>"
+                                                    data-prod-name="<?= strtolower(htmlspecialchars($p['product_name'])) ?>"
+                                                    data-row-status="<?= $pSt ?>">
+                                                    <td class="prod-name-cell">
+                                                        <?= htmlspecialchars($p['product_name']) ?>
+                                                        <?php if (!empty($p['standard_size'])): ?>
+                                                            <span class="prod-sub-tag"><?= htmlspecialchars($p['standard_size']) ?></span>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="num-cell">
+                                                        <?= $pCap > 0 ? number_format($pCap, ($pCap == (int)$pCap ? 0 : 2)) : '<span class="text-muted">—</span>' ?>
+                                                    </td>
+                                                    <td class="num-cell">
+                                                        <span class="qty-badge <?= $pSt ?>">
+                                                            <?= number_format($pQty, ($pQty == (int)$pQty ? 0 : 2)) ?>
+                                                        </span>
+                                                        <?php if ($pCap > 0): ?>
+                                                            <div class="mini-bar" title="<?= $pct ?>% of capacity">
+                                                                <div class="mini-bar-fill <?= $pSt ?>" style="width: <?= $pct ?>%;"></div>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-light border py-0 px-2"
+                                                                title="Edit Capacity / Quantity"
+                                                                onclick="openEditProductCapModal('<?= $lc ?>', <?= (int)$p['product_id'] ?>, '<?= htmlspecialchars(addslashes($p['product_name'])) ?>', <?= $pCap ?>, <?= $pQty ?>)">
+                                                            <i class="fas fa-pen text-primary" style="font-size: 11px;"></i>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                <?php endif; ?>
+                            </div>
 
-                                <!-- Edit Grid Capacity -->
-                                <div class="bg-light p-3 rounded mb-3">
-                                    <div class="row g-2 align-items-end">
-                                        <div class="col-6">
-                                            <label class="form-label small fw-bold mb-1">Grid Capacity</label>
-                                            <input type="number" id="inspGridCap" class="form-control form-control-sm" min="1">
-                                        </div>
-                                        <div class="col-6 d-flex gap-1">
-                                            <button type="button" class="btn btn-sm btn-primary flex-fill" onclick="saveGridCapacity()">Update Cap</button>
-                                            <button type="button" class="btn btn-sm btn-outline-danger" title="Delete Empty Grid" onclick="deleteSelectedGrid()">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <h6 class="fw-bold small text-uppercase text-muted mb-2">Products Stored in This Grid</h6>
-                                <div id="inspGridProducts" style="max-height: 280px; overflow-y: auto;"></div>
+                            <!-- Location Footer Totals -->
+                            <div class="loc-card-footer">
+                                <span>Total in <?= $lc ?></span>
+                                <span>
+                                    Capacity: <span class="text-primary"><?= number_format($loc['total_capacity']) ?></span>
+                                    &nbsp;|&nbsp;
+                                    Qunt: <span class="text-dark"><?= number_format($loc['total_used']) ?></span>
+                                </span>
                             </div>
                         </div>
-                    </div>
+                    <?php endforeach; ?>
                 </div>
             </div>
-        </div>
-    </div>
+        <?php endforeach; ?>
+    <?php endif; ?>
+
+</div>
+</div>
 </div>
 
-<!-- Modal: Add New Location -->
+<!-- Modal: Add New Location (No Grids) -->
 <div class="modal fade" id="addLocationModal" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content" style="border-radius: 12px; overflow: hidden;">
@@ -543,20 +598,16 @@ if ($wlRes) {
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Location Code *</label>
-                            <input type="text" name="location_code" class="form-control" required placeholder="e.g. E1">
+                            <input type="text" name="location_code" class="form-control" required placeholder="e.g. A1, B2, E1">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Row / Zone Area *</label>
-                            <input type="text" name="row_name" class="form-control" required placeholder="e.g. Row E - Sheets">
+                            <input type="text" name="row_name" class="form-control" required placeholder="e.g. Row A - Pipes">
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Number of Grids</label>
-                            <input type="number" name="grid_count" class="form-control" value="9" min="1" max="36" required>
-                            <small class="text-muted">e.g. 9 grids (EG1–EG9)</small>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Capacity per Grid</label>
-                            <input type="number" name="capacity" class="form-control" value="500" min="1" required>
+                        <div class="col-md-12">
+                            <label class="form-label fw-bold">Default Location Capacity</label>
+                            <input type="number" name="capacity" class="form-control" value="500" min="0">
+                            <small class="text-muted">Per-product capacities can be set individually once products are added.</small>
                         </div>
                         <div class="col-12">
                             <label class="form-label fw-bold">Description / Notes</label>
@@ -566,7 +617,98 @@ if ($wlRes) {
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-gradient">Create Location & Grids</button>
+                    <button type="submit" class="btn btn-gradient">Create Location</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Edit Product Capacity & Quantity in Location -->
+<div class="modal fade" id="editProdCapModal" tabindex="-1">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 12px; overflow: hidden;">
+            <div class="modal-header">
+                <h6 class="modal-title mb-0"><i class="fas fa-sliders-h me-1"></i> Edit Capacity &amp; Qty</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="editProdCapForm">
+                <div class="modal-body">
+                    <input type="hidden" id="editCapLocCode">
+                    <input type="hidden" id="editCapProdId">
+                    <div class="mb-2">
+                        <span class="badge bg-dark" id="editCapLocBadge">A1</span>
+                        <div class="fw-bold mt-1" id="editCapProdName" style="font-size: 14px;"></div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold mb-1">Capacity</label>
+                        <input type="number" step="0.01" min="0" id="editCapValue" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold mb-1">Quantity (Qunt)</label>
+                        <input type="number" step="0.01" min="0" id="editQtyValue" class="form-control" required>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeProductFromLocation()">
+                        <i class="fas fa-trash"></i> Remove
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-gradient">Save</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Reassign Product to Location -->
+<div class="modal fade" id="assignProdModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: 12px; overflow: hidden;">
+            <div class="modal-header">
+                <h6 class="modal-title mb-0"><i class="fas fa-exchange-alt me-1"></i> Reassign Product to <span id="assignLocLabel"></span></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="assignProdForm">
+                <div class="modal-body">
+                    <input type="hidden" id="assignLocCode">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold mb-1">Select Product *</label>
+                        <select id="assignProdSelect" class="form-select" required onchange="onReassignProdChange(this)">
+                            <option value="">-- Choose Product --</option>
+                            <?php foreach ($allProductsDropdown as $ap):
+                                $curLoc = strtoupper(trim($ap['location_code']));
+                                $curQty = (float)$ap['quantity'];
+                                $locInfo = $curLoc ? " [Current: $curLoc | Qty: $curQty]" : " [Unassigned | Qty: $curQty]";
+                            ?>
+                                <option value="<?= (int)$ap['product_id'] ?>" data-qty="<?= $curQty ?>" data-loc="<?= htmlspecialchars($curLoc) ?>">
+                                    <?= htmlspecialchars($ap['product_name']) ?><?= !empty($ap['standard_size']) ? ' (' . htmlspecialchars($ap['standard_size']) . ')' : '' ?><?= htmlspecialchars($locInfo) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-1">Capacity *</label>
+                            <input type="number" step="0.01" min="0" id="assignProdCap" class="form-control" value="50" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold mb-1">Quantity (Qunt)</label>
+                            <input type="number" step="0.01" min="0" id="assignProdQty" class="form-control" value="0" required>
+                        </div>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="moveFromPrevLoc" checked>
+                        <label class="form-check-label small fw-semibold" for="moveFromPrevLoc">
+                            Move from previous location (clear old location assignment)
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-gradient">Reassign to Location</button>
                 </div>
             </form>
         </div>
@@ -579,80 +721,131 @@ if ($wlRes) {
 <script src="../../../public/assets/js/script.js"></script>
 
 <script>
-let activeLocationData = null;
-let activeGridCode = null;
 const productLocationIndex = <?= json_encode($productLocationIndex, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 function escHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// Filters (supports product name, location code, grid code, zone, description)
-$('#wlSearchInput, #wlStatusFilter').on('input change', function() {
+function applyWlFilters() {
     const q = $('#wlSearchInput').val().toLowerCase().trim();
-    const st = $('#wlStatusFilter').val().trim();
+    const locFilter = $('#wlLocationFilter').val().toLowerCase().trim();
+    const stFilter = $('#wlStatusFilter').val().trim();
 
-    $('.mini-sq').css({ 'box-shadow': '', 'transform': '' });
+    $('.loc-prod-row').removeClass('row-highlight');
 
     $('.zone-section').each(function() {
-        let visible = 0;
-        $(this).find('.loc-big-card').each(function() {
+        let visibleCards = 0;
+        $(this).find('.loc-card').each(function() {
             const code = $(this).attr('data-code') || '';
             const zone = $(this).attr('data-zone') || '';
-            const desc = $(this).attr('data-desc') || '';
             const prods = $(this).attr('data-products') || '';
             const cardSt = $(this).attr('data-status') || '';
 
-            let gridMatch = false;
-            if (q) {
-                $(this).find('.mini-sq').each(function() {
-                    const gc = $(this).attr('data-grid-code') || '';
-                    const gp = $(this).attr('data-products') || '';
-                    if (gc.includes(q) || gp.includes(q)) {
-                        gridMatch = true;
-                        $(this).css({ 'box-shadow': '0 0 0 2.5px #1E5AA8', 'transform': 'scale(1.04)' });
-                    }
-                });
-            }
+            const matchLoc = !locFilter || code === locFilter;
+            const matchQ = !q || code.includes(q) || zone.includes(q) || prods.includes(q);
 
-            const matchQ = !q || code.includes(q) || zone.includes(q) || desc.includes(q) || prods.includes(q) || gridMatch;
-            const matchSt = !st || cardSt === st;
+            // Filter rows inside card when searching by product or status
+            let visibleRows = 0;
+            $(this).find('.loc-prod-row').each(function() {
+                const pName = $(this).attr('data-prod-name') || '';
+                const rSt = $(this).attr('data-row-status') || '';
+                const rowMatchQ = !q || code.includes(q) || zone.includes(q) || pName.includes(q);
+                const rowMatchSt = !stFilter || rSt === stFilter;
+                if (rowMatchQ && rowMatchSt) {
+                    $(this).show();
+                    if (q && pName.includes(q)) $(this).addClass('row-highlight');
+                    visibleRows++;
+                } else {
+                    $(this).hide();
+                }
+            });
 
-            if (matchQ && matchSt) {
+            const matchSt = !stFilter || cardSt === stFilter || visibleRows > 0;
+            if (matchLoc && matchQ && matchSt) {
                 $(this).show();
-                visible++;
+                visibleCards++;
             } else {
                 $(this).hide();
             }
         });
-        $(this).toggle(visible > 0);
+        $(this).toggle(visibleCards > 0);
     });
 
     const matchBox = $('#wlProductMatches');
     if (q.length >= 2) {
-        const matches = productLocationIndex.filter(it => it.name.toLowerCase().includes(q)).slice(0, 12);
+        const matches = productLocationIndex.filter(it => it.name.toLowerCase().includes(q));
         if (matches.length > 0) {
-            const pills = matches.map(m =>
-                `<button type="button" class="btn btn-sm btn-light border text-start" style="font-size:12px;" onclick="openGridMapModal('${escHtml(m.loc)}')">
-                    <strong>${escHtml(m.name)}</strong> &rarr; <span class="text-primary fw-bold">${escHtml(m.loc)}${m.grid ? ' &middot; ' + escHtml(m.grid) : ''}</span>
-                    <span class="text-muted">(${m.qty} pcs)</span>
-                </button>`
-            ).join('');
-            matchBox.html(`<div class="d-flex flex-wrap align-items-center gap-2"><span class="fw-bold text-primary" style="font-size:12px;"><i class="fas fa-search me-1"></i> Product Matches:</span>${pills}</div>`).show();
+            let totalAvail = 0;
+            const rowsHtml = matches.slice(0, 25).map(m => {
+                totalAvail += parseFloat(m.qty) || 0;
+                return `<tr style="cursor:pointer;" onclick="jumpToProduct('${escHtml(m.loc)}', ${m.pid})">
+                    <td class="fw-semibold">${escHtml(m.name)}</td>
+                    <td><span class="badge bg-dark">${escHtml(m.loc)}</span></td>
+                    <td class="text-end fw-bold text-primary">${m.qty}</td>
+                    <td class="text-end text-muted">${m.cap > 0 ? m.cap : '—'}</td>
+                </tr>`;
+            }).join('');
+            matchBox.html(`
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold text-primary" style="font-size:13px;">
+                        <i class="fas fa-search me-1"></i> Product Stock Across Warehouse Locations (${matches.length} match${matches.length === 1 ? '' : 'es'})
+                    </span>
+                    <span class="badge bg-primary" style="font-size:12px;">Total Available: ${totalAvail}</span>
+                </div>
+                <div class="table-responsive" style="max-height:220px; overflow-y:auto;">
+                    <table class="table table-sm table-hover bg-white mb-0 rounded" style="font-size:12.5px;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Product Name</th>
+                                <th>Warehouse Location</th>
+                                <th class="text-end">Available Quantity</th>
+                                <th class="text-end">Capacity</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr>
+                                <td colspan="2">Total</td>
+                                <td class="text-end text-primary">${totalAvail}</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            `).show();
         } else {
             matchBox.hide().empty();
         }
     } else {
         matchBox.hide().empty();
     }
-});
+}
+
+$('#wlSearchInput').on('input', applyWlFilters);
+$('#wlLocationFilter, #wlStatusFilter').on('change', applyWlFilters);
 
 function resetWlFilters() {
     $('#wlSearchInput').val('');
+    $('#wlLocationFilter').val('');
     $('#wlStatusFilter').val('');
-    $('.mini-sq').css({ 'box-shadow': '', 'transform': '' });
+    $('.loc-prod-row').show().removeClass('row-highlight');
     $('#wlProductMatches').hide().empty();
-    $('.zone-section, .loc-big-card').show();
+    $('.zone-section, .loc-card').show();
+}
+
+function jumpToProduct(locCode, pid) {
+    const safeId = 'loc-card-' + locCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const card = document.getElementById(safeId);
+    if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const row = card.querySelector(`.loc-prod-row[data-prod-id="${pid}"]`);
+        if (row) {
+            $('.loc-prod-row').removeClass('row-highlight');
+            row.classList.add('row-highlight');
+            row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+    }
 }
 
 function openAddLocationModal() {
@@ -664,170 +857,100 @@ $('#addLocationForm').on('submit', function(e) {
     e.preventDefault();
     $.post('/api/save_location.php', $(this).serialize(), function(res) {
         if (res.status === 'success') {
-            alert('✓ ' + res.message);
             location.reload();
         } else {
-            alert(res.message || 'Failed to add location.');
+            alert(res.message || 'Error creating location');
         }
-    }, 'json');
+    }, 'json').fail(() => alert('Request failed.'));
 });
 
 function deleteLocation(code) {
-    if (!confirm(`Delete location ${code} and all its grids?`)) return;
+    if (!confirm(`Delete location ${code}? (Only possible if no products are stored here)`)) return;
     $.post('/api/delete_location.php', { action: 'delete_location', location_code: code }, function(res) {
         if (res.status === 'success') {
             location.reload();
         } else {
-            alert(res.message || 'Cannot delete location.');
+            alert(res.message || 'Cannot delete location');
         }
-    }, 'json');
+    }, 'json').fail(() => alert('Request failed.'));
 }
 
-function openGridMapModal(locCode, selectGrid = null) {
-    $('#addGridInlineBox').hide();
-    fetch('/api/get_locations.php?code=' + encodeURIComponent(locCode))
-        .then(r => r.json())
-        .then(res => {
-            if (res.status !== 'success') {
-                alert(res.message || 'Failed to load location.');
-                return;
-            }
-            activeLocationData = res.data;
-            $('#gridMapTitle').html(`<i class="fas fa-th me-2"></i> Location ${escHtml(activeLocationData.location_code)} — Grid Map`);
-            $('#gridMapSub').text(`${activeLocationData.row_name || ''} · Total Used: ${activeLocationData.used_units} / ${activeLocationData.capacity}`);
-
-            renderModalGrids(selectGrid);
-            $('#gridMapModal').modal('show');
-        });
+function openEditProductCapModal(locCode, pid, prodName, cap, qty) {
+    $('#editCapLocCode').val(locCode);
+    $('#editCapProdId').val(pid);
+    $('#editCapLocBadge').text(locCode);
+    $('#editCapProdName').text(prodName);
+    $('#editCapValue').val(cap);
+    $('#editQtyValue').val(qty);
+    $('#editProdCapModal').modal('show');
 }
 
-function renderModalGrids(selectGrid = null) {
-    const grids = activeLocationData.grids || [];
-    const board = document.getElementById('modalGridBoard');
-
-    if (grids.length === 0) {
-        board.innerHTML = '<div class="col-12 text-muted text-center py-4">No grids found. Click "+ Add Grid" to create one.</div>';
-        $('#gridInspectorEmpty').show();
-        $('#gridInspectorPanel').hide();
-        return;
-    }
-
-    board.innerHTML = grids.map(g => {
-        const pct = g.capacity > 0 ? Math.min(100, Math.round((g.used_units / g.capacity) * 100)) : 0;
-        const prodCount = (g.products || []).length;
-        const isSel = (selectGrid && g.grid_code === selectGrid) ? 'selected' : '';
-        return `
-            <div class="grid-tile ${g.status} ${isSel}" id="gridTile-${escHtml(g.grid_code)}" onclick="selectGridTile('${escHtml(g.grid_code)}')">
-                <div class="d-flex justify-content-between align-items-center">
-                    <span class="grid-tile-code">${escHtml(g.grid_code)}</span>
-                    <span class="status-pill ${g.status}" style="font-size:10px;">${g.status.toUpperCase()}</span>
-                </div>
-                <div class="grid-tile-stats">${g.used_units} / ${g.capacity} (${pct}%)</div>
-                <div class="grid-tile-bar"><div class="grid-tile-fill" style="width:${pct}%;"></div></div>
-                <div class="text-muted" style="font-size:11px;">
-                    <i class="fas fa-box me-1"></i> ${prodCount} product${prodCount === 1 ? '' : 's'}
-                </div>
-            </div>
-        `;
-    }).join('');
-
-    const targetGrid = selectGrid || grids[0].grid_code;
-    selectGridTile(targetGrid);
-}
-
-function selectGridTile(gridCode) {
-    activeGridCode = gridCode;
-    document.querySelectorAll('.grid-tile').forEach(el => el.classList.remove('selected'));
-    const tile = document.getElementById('gridTile-' + gridCode);
-    if (tile) tile.classList.add('selected');
-
-    const grid = (activeLocationData.grids || []).find(g => g.grid_code === gridCode);
-    if (!grid) return;
-
-    $('#gridInspectorEmpty').hide();
-    $('#gridInspectorPanel').show();
-
-    $('#inspGridTitle').text(`${activeLocationData.location_code} · Grid ${grid.grid_code}`);
-    const avail = Math.max(0, grid.capacity - grid.used_units);
-    $('#inspGridStats').text(`Used: ${grid.used_units} · Capacity: ${grid.capacity} · Available: ${avail}`);
-    $('#inspGridStatus').attr('class', 'status-pill ' + grid.status).text(grid.status.toUpperCase());
-    $('#inspGridCap').val(grid.capacity);
-
-    const prods = grid.products || [];
-    const prodBox = document.getElementById('inspGridProducts');
-    if (prods.length === 0) {
-        prodBox.innerHTML = '<div class="text-muted small py-3 text-center bg-light rounded">This grid is currently empty.</div>';
-    } else {
-        prodBox.innerHTML = prods.map(p => `
-            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
-                <div>
-                    <div class="fw-semibold" style="font-size:13px; color:#1E5AA8;">${escHtml(p.product_name)}</div>
-                    <small class="text-muted">${escHtml(p.calculation_mode || 'Standard')}${p.size ? ' · ' + escHtml(p.size) : ''}</small>
-                </div>
-                <span class="badge bg-primary">${p.qty}</span>
-            </div>
-        `).join('');
-    }
-}
-
-function showAddGridForm() {
-    if (!activeLocationData) return;
-    const prefix = activeLocationData.location_code.charAt(0) + 'G';
-    const nextNum = (activeLocationData.grids || []).length + 1;
-    $('#newGridCode').val(prefix + nextNum);
-    $('#newGridCap').val(500);
-    $('#addGridInlineBox').show();
-}
-
-function submitNewGrid() {
-    const code = $('#newGridCode').val().trim().toUpperCase();
-    const cap = parseInt($('#newGridCap').val(), 10) || 500;
-    if (!code) { alert('Enter Grid Code.'); return; }
-
-    $.post('/api/save_location.php', {
-        action: 'add_grid',
-        location_code: activeLocationData.location_code,
-        grid_code: code,
-        capacity: cap
-    }, function(res) {
-        if (res.status === 'success') {
-            openGridMapModal(activeLocationData.location_code, code);
-        } else {
-            alert(res.message || 'Failed to add grid.');
-        }
-    }, 'json');
-}
-
-function saveGridCapacity() {
-    const cap = parseInt($('#inspGridCap').val(), 10) || 500;
+$('#editProdCapForm').on('submit', function(e) {
+    e.preventDefault();
     $.post('/api/update_location.php', {
-        action: 'update_grid',
-        location_code: activeLocationData.location_code,
-        grid_code: activeGridCode,
-        capacity: cap
+        action: 'update_product_capacity',
+        location_code: $('#editCapLocCode').val(),
+        product_id: $('#editCapProdId').val(),
+        capacity: $('#editCapValue').val(),
+        quantity: $('#editQtyValue').val()
     }, function(res) {
         if (res.status === 'success') {
-            openGridMapModal(activeLocationData.location_code, activeGridCode);
+            location.reload();
         } else {
-            alert(res.message || 'Failed to update grid.');
+            alert(res.message || 'Failed to update');
         }
-    }, 'json');
+    }, 'json').fail(() => alert('Request failed.'));
+});
+
+function removeProductFromLocation() {
+    const loc = $('#editCapLocCode').val();
+    const pid = $('#editCapProdId').val();
+    if (!confirm(`Remove this product assignment from ${loc}?`)) return;
+    $.post('/api/update_location.php', {
+        action: 'remove_product',
+        location_code: loc,
+        product_id: pid
+    }, function(res) {
+        if (res.status === 'success') {
+            location.reload();
+        } else {
+            alert(res.message || 'Failed to remove');
+        }
+    }, 'json').fail(() => alert('Request failed.'));
 }
 
-function deleteSelectedGrid() {
-    if (!confirm(`Delete Grid ${activeGridCode} from ${activeLocationData.location_code}?`)) return;
-    $.post('/api/delete_location.php', {
-        action: 'delete_grid',
-        location_code: activeLocationData.location_code,
-        grid_code: activeGridCode
+function openAssignProductModal(locCode) {
+    $('#assignLocCode').val(locCode);
+    $('#assignLocLabel').text(locCode);
+    $('#assignProdForm')[0].reset();
+    $('#assignLocCode').val(locCode);
+    $('#assignProdModal').modal('show');
+}
+
+function onReassignProdChange(sel) {
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return;
+    const qty = parseFloat(opt.getAttribute('data-qty')) || 0;
+    $('#assignProdQty').val(qty);
+}
+
+$('#assignProdForm').on('submit', function(e) {
+    e.preventDefault();
+    $.post('/api/update_location.php', {
+        action: 'assign_product',
+        location_code: $('#assignLocCode').val(),
+        product_id: $('#assignProdSelect').val(),
+        capacity: $('#assignProdCap').val(),
+        quantity: $('#assignProdQty').val(),
+        move_from_previous: $('#moveFromPrevLoc').is(':checked') ? 1 : 0
     }, function(res) {
         if (res.status === 'success') {
-            openGridMapModal(activeLocationData.location_code);
+            location.reload();
         } else {
-            alert(res.message || 'Cannot delete grid.');
+            alert(res.message || 'Failed to assign product');
         }
-    }, 'json');
-}
+    }, 'json').fail(() => alert('Request failed.'));
+});
 </script>
 </body>
 </html>

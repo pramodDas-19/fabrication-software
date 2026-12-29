@@ -82,6 +82,15 @@ if (preg_match('/(\d+(\.\d+)?)\s*(m|mtr|meter)/i', $sizeStr, $matches)) {
     $stdLength = (float)$matches[1];
 } elseif (preg_match('/(\d+(\.\d+)?)\s*(m|mtr|meter)/i', $nameStr, $matches)) {
     $stdLength = (float)$matches[1];
+} else {
+    // Fallback to latest approved purchase's bundle_meters if available
+    $bmPiRes = $conn->query("SELECT pi.additional_info FROM purchase_items pi INNER JOIN purchase_invoices inv ON (inv.id = pi.purchase_invoice_id OR inv.id = pi.invoice_id) WHERE pi.product_id = $productId AND inv.approval_status = 'approved' ORDER BY pi.id DESC LIMIT 1");
+    if ($bmPiRes && $bmPiRow = $bmPiRes->fetch_assoc()) {
+        $bmDecoded = json_decode($bmPiRow['additional_info'] ?? '', true);
+        if (is_array($bmDecoded) && !empty($bmDecoded['bundle_meters']) && (float)$bmDecoded['bundle_meters'] > 0) {
+            $stdLength = (float)$bmDecoded['bundle_meters'];
+        }
+    }
 }
 
 $allPids = array_unique(array_filter([
@@ -130,8 +139,24 @@ $descBundleRate = 0.0;
 if (!empty($p['description']) && preg_match('/Bundle Price:\s*₹?\s*([0-9,]+(?:\.\d+)?)/i', $p['description'], $bm)) {
     $descBundleRate = (float)str_replace(',', '', $bm[1]);
 }
-$bundleRate = (float)($bundleProd['rate'] ?? ($p['calculation_mode'] === 'per_bundle' ? $p['rate'] : ($descBundleRate > 0 ? $descBundleRate : ($meterProd['rate'] ? $meterProd['rate'] * $stdLength : 0))));
-$meterRate = (float)($meterProd['rate'] ?? ($p['calculation_mode'] === 'per_meter' ? $p['rate'] : ($bundleRate > 0 ? round($bundleRate / $stdLength, 2) : 0)));
+$prodBundleRate = (float)($p['bundle_rate'] ?? 0);
+$meterRate = (float)($meterProd['rate'] ?? ($p['calculation_mode'] === 'per_meter' ? $p['rate'] : 0));
+if ($prodBundleRate > 0) {
+    $bundleRate = $prodBundleRate;
+} elseif ($p['calculation_mode'] === 'per_bundle') {
+    $bundleRate = (float)$p['rate'];
+} elseif ($bundleProd && (int)$bundleProd['product_id'] !== (int)$p['product_id'] && (float)$bundleProd['rate'] > 0) {
+    $bundleRate = (float)$bundleProd['rate'];
+} elseif ($descBundleRate > 0) {
+    $bundleRate = $descBundleRate;
+} elseif ($meterRate > 0) {
+    $bundleRate = $meterRate * $stdLength;
+} else {
+    $bundleRate = 0.0;
+}
+if ($meterRate <= 0 && $bundleRate > 0 && $stdLength > 0) {
+    $meterRate = round($bundleRate / $stdLength, 2);
+}
 
 echo json_encode([
     'status'             => 'success',

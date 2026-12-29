@@ -6,11 +6,10 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/rbac_helper.php';
+require_once __DIR__ . '/../src/config/erp_enhancements_helper.php';
 
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
-    exit;
-}
+requireRoles(['admin'], true);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode(['status' => 'error', 'message' => 'Invalid request method.']);
@@ -41,6 +40,7 @@ if ($rate === null || $rate < 0) {
 $idList = implode(',', $productIds);
 
 if ($conn->query("UPDATE products SET rate = $rate WHERE product_id IN ($idList)")) {
+    @$conn->query("UPDATE product_length_stock SET rate = $rate WHERE product_id IN ($idList)");
     echo json_encode([
         'status' => 'success',
         'message' => count($productIds) . ' product(s) updated to ₹' . number_format($rate, 2) . '.',

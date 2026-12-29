@@ -39,13 +39,16 @@ $result = $conn->query($query);
     .user-list-table td:last-child { white-space: nowrap; }
     .user-list-table td:last-child a { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; transition: .15s; }
     .user-list-table td:last-child a:hover { background: #FFF1E6; }
-    @media (max-width: 767px) {
+    @media (max-width: 991.98px) {
         .user-list-card .card-body { padding: 10px; }
-        .user-list-table th, .user-list-table td { padding: 7px 3px !important; font-size: 10px !important; }
-        .user-list-table th { font-size: 8px !important; }
-        .user-list-table td:last-child a { width: 22px; height: 24px; }
+        .user-list-wrap { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+        .user-list-table { width: auto !important; min-width: 820px !important; table-layout: auto !important; }
+        .user-list-table th, .user-list-table td { padding: 10px 10px !important; font-size: 12px !important; white-space: nowrap !important; }
+        .user-list-table th { font-size: 10.5px !important; }
+        .user-list-table th:nth-child(n) { width: auto !important; }
+        .user-list-table td:last-child a { width: 26px; height: 26px; }
         .user-list-table td:last-child a img { max-width: 14px; }
-        .user-list-table .badges { white-space: normal; font-size: 9px; }
+        .user-list-table .badges { white-space: nowrap; font-size: 11px; }
     }
 </style>
 <body>

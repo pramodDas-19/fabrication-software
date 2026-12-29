@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/length_stock_helper.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -50,19 +51,19 @@ $purRes = $conn->query("
 if ($purRes) {
     while ($row = $purRes->fetch_assoc()) {
         $loc = '';
-        $grid = '';
+        $lenLbl = '';
         $desc = '';
         if (!empty($row['additional_info'])) {
             $decoded = json_decode($row['additional_info'], true);
             if (is_array($decoded)) {
                 $loc = $decoded['storage_location'] ?? '';
-                $grid = $decoded['storage_grid'] ?? '';
+                $lenLbl = trim((string)($decoded['length_label'] ?? ''));
                 $desc = $decoded['notes'] ?? '';
             } else {
                 $desc = $row['additional_info'];
             }
         }
-        $locDisplay = $loc ? ($grid ? "$loc · $grid" : $loc) : 'UNASSIGNED';
+        $locDisplay = $loc ?: 'UNASSIGNED';
         $purchases[] = [
             'invoice_number' => $row['invoice_number'] ?: $row['invoice_no'] ?: 'N/A',
             'date' => $row['invoice_date'] ?: ($row['created_at'] ? date('Y-m-d', strtotime($row['created_at'])) : 'N/A'),
@@ -72,6 +73,7 @@ if ($purRes) {
             'rate' => $isInventoryRole ? null : (float)$row['rate'],
             'total' => $isInventoryRole ? null : (float)($row['total'] ?: $row['amount'] ?: 0),
             'location' => $locDisplay,
+            'length_label' => $lenLbl,
             'description' => $desc,
             'approval_status' => $row['approval_status'] ?? 'approved'
         ];
@@ -98,9 +100,12 @@ if ($movRes) {
     }
 }
 
+$lengthRows = getProductLengthStockMap($conn, $productId);
+
 echo json_encode([
     'status' => 'success',
     'product' => $product,
+    'lengths' => $lengthRows,
     'purchases' => $purchases,
     'movements' => $movements
 ]);

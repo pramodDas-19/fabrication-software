@@ -69,22 +69,53 @@ $items = $conn->query("
         th { background: #1e5aa8; color: #fff; padding: 10px 14px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
         td { padding: 12px 14px; border-bottom: 1px solid #e2e8f0; font-size: 13px; color: #334155; }
         tr:nth-child(even) td { background: #f8fafc; }
-        .totals-section { display: flex; justify-content: flex-end; margin-bottom: 30px; }
-        .totals-box { width: 320px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px 20px; }
-        .total-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; color: #475569; }
-        .total-row.grand { border-top: 2px solid #cbd5e1; margin-top: 6px; padding-top: 10px; font-size: 16px; font-weight: 800; color: #1e5aa8; }
-        .footer { text-align: center; border-top: 1px solid #e2e8f0; padding-top: 20px; color: #94a3b8; font-size: 12px; }
+        .totals-box { width: 245px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; flex-shrink: 0; }
+        .total-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 13px; color: #475569; }
+        .total-row.grand { border-top: 2px solid #cbd5e1; margin-top: 6px; padding-top: 8px; font-size: 15px; font-weight: 800; color: #1e5aa8; }
+        .footer { text-align: center; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 16px; color: #94a3b8; font-size: 12px; }
         .no-print { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; }
         .btn { padding: 10px 20px; border-radius: 6px; font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: none; border: none; }
         .btn-primary { background: #1e5aa8; color: #fff; }
         .btn-secondary { background: #e2e8f0; color: #334155; }
+        .summary-bottom-row { margin-top: 20px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding-top: 18px; border-top: 1px dashed #cbd5e1; page-break-inside: avoid; break-inside: avoid; }
+        .stamp-sign-box { text-align: center; min-width: 155px; flex-shrink: 0; }
+        .bank-qr-box { display: flex; align-items: center; gap: 12px; }
+        .qr-img { width: 88px; height: 88px; object-fit: contain; display: block; }
+        .stamp-img { width: 105px; height: 105px; object-fit: contain; display: block; margin: 0 auto -10px; }
+        .item-sub { color: #64748b; font-size: 11px; display: block; }
         @media print {
-            @page { size: A4; margin: 10mm 12mm; }
+            @page { size: A4; margin: 9mm 10mm; }
             * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-            body { background: #fff; padding: 0; font-size: 12px; }
-            .invoice-card { box-shadow: none; padding: 0; max-width: 100%; border-radius: 0; }
-            .table-wrap { overflow: visible; }
-            tr, .totals-section, .footer { page-break-inside: avoid; break-inside: avoid; }
+            body { background: #fff; padding: 0; font-size: 11px; }
+            .invoice-card { box-shadow: none; padding: 0; max-width: 100%; border-radius: 0; min-height: 277mm; display: flex; flex-direction: column; }
+            .header { padding-bottom: 12px; margin-bottom: 12px; }
+            .brand { gap: 12px; }
+            .brand img { width: 84px; }
+            .brand h1 { font-size: 20px; }
+            .brand p { font-size: 11px; margin-top: 2px; }
+            .doc-title h2 { font-size: 18px; }
+            .doc-title p { font-size: 11px; margin-top: 2px; }
+            .info-grid { gap: 14px; margin-bottom: 12px; }
+            .info-box { padding: 10px 14px; }
+            .info-box h3 { font-size: 10px; margin-bottom: 5px; }
+            .info-box p { font-size: 11px; margin: 2px 0; line-height: 1.3; }
+            .table-wrap { overflow: visible; margin-bottom: 12px; }
+            thead { display: table-header-group; }
+            th { padding: 8px 9px; font-size: 10.5px; }
+            td { padding: 8.5px 9px; font-size: 11.5px; line-height: 1.32; }
+            .page-break-row { page-break-after: always; break-after: page; }
+            .item-sub { display: inline; font-size: 9.5px; margin-left: 5px; }
+            .totals-box { width: 220px; padding: 10px 12px; }
+            .total-row { padding: 3px 0; font-size: 11px; }
+            .total-row.grand { margin-top: 5px; padding-top: 6px; font-size: 13.5px; }
+            .summary-bottom-row { margin-top: auto; padding-top: 12px; gap: 12px; }
+            .stamp-sign-box { min-width: 145px; }
+            .bank-qr-box { gap: 10px; }
+            .qr-img { width: 76px; height: 76px; }
+            .stamp-img { width: 86px; height: 86px; margin: 0 auto -8px; }
+            .bank-details { font-size: 10.5px !important; line-height: 1.38 !important; }
+            .footer { padding-top: 8px; margin-top: 8px; font-size: 10px; }
+            tr, .summary-bottom-row, .footer { page-break-inside: avoid; break-inside: avoid; }
             .no-print { display: none; }
         }
         @media (max-width: 640px) {
@@ -132,7 +163,7 @@ $items = $conn->query("
         </div>
         <div class="info-box">
             <h3>Quotation Terms & Followup</h3>
-            <p><strong>Pricing Validity:</strong> 7 Days from issue</p>
+            <p><strong>Pricing Validity:</strong> 2 Days from issue</p>
             <?php if (!empty($q['followup_date'])): ?><p>Follow-up Date: <?= date('d M Y', strtotime($q['followup_date'])) ?></p><?php endif; ?>
             <?php if (!empty($q['notes'])): ?><p>Notes: <?= htmlspecialchars($q['notes']) ?></p><?php endif; ?>
         </div>
@@ -154,21 +185,24 @@ $items = $conn->query("
                 <?php
                 $num = 1;
                 $subtotal = 0;
-                if ($items && $items->num_rows > 0) {
+                $totalItems = ($items && $items->num_rows > 0) ? $items->num_rows : 0;
+                if ($items && $totalItems > 0) {
                     while ($it = $items->fetch_assoc()) {
                         $qty = (float)($it['quantity'] ?? 1);
                         $rate = (float)($it['final_price'] ?? $it['rate'] ?? $it['base_price'] ?? 0);
                         $amount = (float)($it['amount'] ?? ($qty * $rate));
                         $subtotal += $amount;
-                        $spec = trim(($it['brand_name'] ? $it['brand_name'] . ' - ' : '') . ($it['standard_size'] ?? ''));
+                        $brandClean = (strtolower(trim((string)($it['brand_name'] ?? ''))) === 'standard') ? '' : trim((string)($it['brand_name'] ?? ''));
+                        $spec = trim(($brandClean ? $brandClean . ' - ' : '') . ($it['standard_size'] ?? ''));
+                        $isPageBreakRow = ($totalItems > 20 && $num % 20 === 0 && $num < $totalItems);
                         ?>
-                        <tr>
+                        <tr<?= $isPageBreakRow ? ' class="page-break-row"' : '' ?>>
                             <td><?= $num++ ?></td>
                             <td>
                                 <strong><?= htmlspecialchars($it['product_name'] ?? 'Product') ?></strong>
                                 <?php if (!empty($it['length_label'])): ?> <span style="display:inline-block; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; border-radius:4px; padding:1px 6px; font-size:10.5px; font-weight:700;"><?= htmlspecialchars($it['length_label']) ?></span><?php endif; ?>
-                                <?php if ($spec): ?><br><small style="color: #64748b;"><?= htmlspecialchars($spec) ?></small><?php endif; ?>
-                                <?php if (!empty($it['item_description'])): ?><br><small style="color: #334155; font-style: italic;"><?= htmlspecialchars($it['item_description']) ?></small><?php endif; ?>
+                                <?php if ($spec): ?><span class="item-sub"><?= htmlspecialchars($spec) ?></span><?php endif; ?>
+                                <?php if (!empty($it['item_description'])): ?><span class="item-sub" style="color: #334155; font-style: italic;"><?= htmlspecialchars($it['item_description']) ?></span><?php endif; ?>
                             </td>
                             <td><?= htmlspecialchars($it['location_code'] ?: 'Unassigned') ?></td>
                             <td style="text-align: right;"><?= $qty ?></td>
@@ -185,7 +219,36 @@ $items = $conn->query("
         </table>
     </div>
 
-    <div class="totals-section">
+    <?php
+    $docRootNorm = rtrim(str_replace('\\', '/', $_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+    $imgBase = (basename($docRootNorm) === 'public' || file_exists($docRootNorm . '/assets/img/payment_qr.png')) ? '/assets/img/' : '../../../public/assets/img/';
+    ?>
+    <div class="summary-bottom-row">
+        <!-- Leftmost: QR & Bank Details -->
+        <div class="bank-qr-box">
+            <div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 5px; background: #fff; text-align: center;">
+                <img src="<?= $imgBase ?>payment_qr.png" alt="Payment QR" class="qr-img">
+                <span style="font-size: 8.5px; font-weight: 700; color: #475569; text-transform: uppercase;">Scan to Pay</span>
+            </div>
+            <div class="bank-details" style="font-size: 11px; color: #334155; line-height: 1.5;">
+                <div style="font-weight: 800; color: #0f172a; margin-bottom: 2px; text-transform: uppercase; font-size: 10.5px;">Bank Account Details</div>
+                <div><strong>Bank Name:</strong> Union Bank of India</div>
+                <div><strong>Branch:</strong> Duler</div>
+                <div><strong>A/C Name:</strong> Om Sai Steel and Hardware</div>
+                <div><strong>A/C No:</strong> 611401010050123</div>
+                <div><strong>IFSC Code:</strong> UBIN0561142</div>
+            </div>
+        </div>
+
+        <!-- Middle: Stamp & Signature -->
+        <div class="stamp-sign-box">
+            <img src="<?= $imgBase ?>company_stamp_sig.png" alt="Company Stamp & Signature" class="stamp-img">
+            <div style="border-bottom: 1px solid #334155; width: 145px; margin: 0 auto 4px;"></div>
+            <p style="font-size: 11px; font-weight: 700; color: #334155; margin: 0;">Authorised Signatory</p>
+            <p style="font-size: 10px; color: #64748b; margin: 0;">Om Sai Steel &amp; Hardware</p>
+        </div>
+
+        <!-- Rightmost: Total Cost -->
         <div class="totals-box">
             <div class="total-row">
                 <span>Subtotal:</span>
@@ -221,7 +284,7 @@ $items = $conn->query("
                 <span><?= ($otherDiff > 0 ? '+' : '-') ?> ₹<?= number_format(abs($otherDiff), 2) ?></span>
             </div>
             <?php endif; ?>
-            <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px; margin-top: 6px;">
+            <div class="total-row" style="color: #64748b; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 6px; margin-top: 4px;">
                 <span>18% Tax Inclusive</span>
                 <span></span>
             </div>

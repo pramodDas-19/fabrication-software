@@ -3,35 +3,58 @@ session_start();
 require_once __DIR__ . "/../src/config/db.php";
 
 if( isset($_POST['login'])  ) {
-    $email = $_POST['email'] ?? '';
-    $password = $_POST['password'] ?? '';
-    $hashed = md5($password);
+    $userCode = trim((string)($_POST['user_code'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');
 
-    $sql = "SELECT * FROM users WHERE email = ? AND password = ?";
-    $stmt = $conn->prepare($sql);
-
-    if ($stmt === false) {
-        $error = "Database error: " . $conn->error();
+    if ($userCode === '' || $password === '') {
+        $error = "User Code and Password are required.";
     } else {
-        $stmt->bind_param("ss", $email, $hashed);
-        if ($stmt->execute()) {
-            $result = $stmt->get_result();
+        $sql = "SELECT * FROM users WHERE LOWER(TRIM(user_code)) = LOWER(?) LIMIT 1";
+        $stmt = $conn->prepare($sql);
 
-            if ($result->num_rows === 1) {
-                $user = $result->fetch_assoc();
-                $userStatus = strtolower(trim((string)($user['status'] ?? '')));
-                $isExplicitlyDisabled = in_array($userStatus, ['0', 'disabled', 'inactive'], true);
-                if (!$isExplicitlyDisabled) {
-                    $_SESSION['user'] = $user;
-                    header("Location: index.php");
-                    exit;
-                }
-                $error = "This account is disabled. Contact an administrator.";
-            } else {
-                $error = "Invalid email or password.";
-            }
-        } else {
+        if ($stmt === false) {
             $error = "Database error: " . $conn->error();
+        } else {
+            $stmt->bind_param("s", $userCode);
+            if ($stmt->execute()) {
+                $result = $stmt->get_result();
+
+                if ($result->num_rows === 1) {
+                    $user = $result->fetch_assoc();
+                    $storedHash = (string)($user['password'] ?? '');
+                    $isPasswordValid = password_verify($password, $storedHash);
+
+                    // Safe transparent migration for legacy 32-char MD5 hashes
+                    if (!$isPasswordValid && strlen($storedHash) === 32 && ctype_xdigit($storedHash) && hash_equals(strtolower($storedHash), md5($password))) {
+                        $isPasswordValid = true;
+                        $newHash = password_hash($password, PASSWORD_DEFAULT);
+                        $updPw = $conn->prepare("UPDATE users SET password = ? WHERE id = ?");
+                        if ($updPw) {
+                            $uid = (int)$user['id'];
+                            $updPw->bind_param("si", $newHash, $uid);
+                            $updPw->execute();
+                            $user['password'] = $newHash;
+                        }
+                    }
+
+                    if ($isPasswordValid) {
+                        $userStatus = strtolower(trim((string)($user['status'] ?? '')));
+                        $isExplicitlyDisabled = in_array($userStatus, ['0', 'disabled', 'inactive'], true);
+                        if (!$isExplicitlyDisabled) {
+                            $_SESSION['user'] = $user;
+                            header("Location: index.php");
+                            exit;
+                        }
+                        $error = "This account is disabled. Contact an administrator.";
+                    } else {
+                        $error = "Invalid User Code or password.";
+                    }
+                } else {
+                    $error = "Invalid User Code or password.";
+                }
+            } else {
+                $error = "Database error: " . $conn->error();
+            }
         }
     }
 }
@@ -463,18 +486,19 @@ if( isset($_POST['login'])  ) {
             
             <form action="login.php" method="POST">
                 <div class="form-group">
-                    <label for="email">Email Address</label>
+                    <label for="user_code">User Code</label>
                     <div class="input-wrapper">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                         </svg>
                         <input 
-                            type="email" 
-                            id="email" 
-                            name="email" 
-                            placeholder="Enter your email" 
+                            type="text" 
+                            id="user_code" 
+                            name="user_code" 
+                            placeholder="Enter your User Code (e.g. adm, RAH001)" 
                             required 
-                            autocomplete="email"
+                            autocomplete="username"
+                            style="text-transform: uppercase;"
                         >
                     </div>
                 </div>

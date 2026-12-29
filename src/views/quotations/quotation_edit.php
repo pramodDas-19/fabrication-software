@@ -3,11 +3,11 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/rbac_helper.php';
+require_once __DIR__ . '/../../config/length_stock_helper.php';
+require_once __DIR__ . '/../../config/erp_enhancements_helper.php';
 
-if (!isset($_SESSION['user']['role']) || !in_array($_SESSION['user']['role'], ['admin', 'sales'], true)) {
-    echo 'Unauthorized access.';
-    exit;
-}
+requireRoles(['admin', 'sales']);
 
 $quotationId = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
 if ($quotationId <= 0) {
@@ -59,25 +59,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $basePrice = isset($_POST['base_price'][$i]) && $_POST['base_price'][$i] !== '' ? (float)$_POST['base_price'][$i] : (float)$pData['rate'];
             $adjustment = isset($_POST['adjustment'][$i]) && $_POST['adjustment'][$i] !== '' ? (float)$_POST['adjustment'][$i] : 0;
             $finalPrice = isset($_POST['final_price'][$i]) && $_POST['final_price'][$i] !== '' ? (float)$_POST['final_price'][$i] : ($basePrice + $adjustment);
+            $lengthLabel = $conn->real_escape_string(trim((string)($_POST['length_label'][$i] ?? '')));
+            $sellBy = $conn->real_escape_string(trim((string)($_POST['sell_by'][$i] ?? '')));
+            $itemDesc = $conn->real_escape_string(trim((string)($_POST['item_description'][$i] ?? '')));
 
-            $modeLower = strtolower($mode);
-            $rowAmount = $qty * $finalPrice;
-            if (($modeLower === 'weight_x_cost' || $modeLower === 'weight x cost') && $weight > 0) {
-                $rowAmount = $qty * $finalPrice * $weight;
-            }
+            $rowAmount = round($qty * $finalPrice, 2);
 
             $itemsSubtotal += $rowAmount;
 
             $items[] = [
-                'product_id'  => $pid,
-                'mode'        => $mode,
-                'qty'         => $qty,
-                'weight'      => $weight,
-                'base_price'  => $basePrice,
-                'adjustment'  => $adjustment,
-                'final_price' => $finalPrice,
-                'rate'        => $finalPrice,
-                'amount'      => $rowAmount,
+                'product_id'       => $pid,
+                'mode'             => $mode,
+                'length_label'     => $lengthLabel,
+                'sell_by'          => $sellBy,
+                'item_description' => $itemDesc,
+                'qty'              => $qty,
+                'weight'           => $weight,
+                'base_price'       => $basePrice,
+                'adjustment'       => $adjustment,
+                'final_price'      => $finalPrice,
+                'rate'             => $finalPrice,
+                'amount'           => $rowAmount,
             ];
         }
 
@@ -109,15 +111,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         foreach ($items as $it) {
             $insertItem = "INSERT INTO quotation_items 
-                           (quotation_id, product_id, mode, quantity, rate, total, base_price, adjustment, final_price, amount)
+                           (quotation_id, product_id, mode, length_label, sell_by, item_description, quantity, rate, total, base_price, adjustment, final_price, amount)
                            VALUES 
-                           ($quotationId, {$it['product_id']}, '{$it['mode']}', {$it['qty']}, {$it['final_price']}, {$it['amount']}, {$it['base_price']}, {$it['adjustment']}, {$it['final_price']}, {$it['amount']})";
+                           ($quotationId, {$it['product_id']}, '{$it['mode']}', '{$it['length_label']}', '{$it['sell_by']}', '{$it['item_description']}', {$it['qty']}, {$it['final_price']}, {$it['amount']}, {$it['base_price']}, {$it['adjustment']}, {$it['final_price']}, {$it['amount']})";
             if (!$conn->query($insertItem)) {
                 throw new Exception('Failed to save line item: ' . $conn->error);
             }
         }
 
         $conn->commit();
+        logActivity($conn, 'Quotations', "Updated quotation #$quotationId", '', "₹" . number_format((float)$grandTotal, 2) . " (" . count($items) . " items)");
         header("Location: quotation_view.php?id=$quotationId&updated=1");
         exit;
 
@@ -137,17 +140,22 @@ if (!$quotation) {
 // Fetch Customers
 $customers = $conn->query("SELECT id, name, company, phone, contact_person, address, additional_info FROM customers ORDER BY name ASC");
 
-// Fetch Products for dropdown
+// Fetch Products for dropdown (grouped by category)
+ensureLengthStockSchema($conn);
+$lengthStockMap = getProductLengthStockMap($conn);
+$suggestedProducts = getSuggestedProducts($conn, 8);
 $products_res = $conn->query("
-    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, p.location_code, COALESCE(p.quantity, 0) AS stock, c.category_name
+    SELECT p.product_id, p.product_name, p.brand_name, p.weight, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, p.calculation_mode, p.rate, COALESCE(p.bundle_rate, 0) AS bundle_rate, p.location_code, COALESCE(p.quantity, 0) AS stock, COALESCE(NULLIF(c.category_name, ''), 'Uncategorized') AS category_name
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.category_id
-    ORDER BY p.product_name ASC
+    ORDER BY category_name ASC, p.product_name ASC
 ");
 $all_products = [];
+$grouped_products = [];
 if ($products_res) {
     while ($p = $products_res->fetch_assoc()) {
         $all_products[] = $p;
+        $grouped_products[$p['category_name']][] = $p;
     }
 }
 
@@ -318,7 +326,8 @@ if ($existingItemsRes) {
         line-height: 36px !important;
         padding-left: 10px !important;
         font-size: 13px !important;
-        color: #1e293b;
+        color: #0f172a !important;
+        font-weight: 600 !important;
     }
     .items-table .select2-container--default .select2-selection--single .select2-selection__arrow {
         height: 36px !important;
@@ -329,6 +338,9 @@ if ($existingItemsRes) {
         border-color: #1E5AA8 !important;
         box-shadow: 0 0 0 3px rgba(30, 90, 168, 0.15) !important;
     }
+    .item-num-badge { width: 28px; height: 28px; border-radius: 50%; background: #eff6ff; color: #1E5AA8; border: 1px solid #bfdbfe; font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .quick-suggest-chip { border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b; border-radius: 999px; padding: 4px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+    .quick-suggest-chip:hover { background: #1E5AA8; color: #fff; border-color: #1E5AA8; }
     .select2-dropdown {
         border: 1px solid #cbd5e1 !important;
         border-radius: 8px !important;
@@ -397,7 +409,7 @@ if ($existingItemsRes) {
                     <div class="quote-card-header">
                         <h5><i class="fas fa-user-check"></i> Customer Information</h5>
                         <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#newCustomerModal" style="border-radius: 6px; font-weight: 600;">
-                            <i class="fas fa-plus me-1"></i> + New Customer
+                            <i class="fas fa-plus me-1"></i> New Customer
                         </button>
                     </div>
 
@@ -453,15 +465,29 @@ if ($existingItemsRes) {
                 <!-- 2. Quotation Line Items Card -->
                 <div class="quote-card">
                     <div class="quote-card-header">
-                        <h5><i class="fas fa-layer-group"></i> Materials & Line Items</h5>
+                        <h5><i class="fas fa-layer-group"></i> Materials & Line Items <span class="badge bg-primary ms-2" id="itemsCountBadge" style="font-size: 11px;"><?= max(1, count($existingItems)) ?> item(s)</span></h5>
                         <span class="text-muted" style="font-size: 12px;">Modify materials, quantities, and rates</span>
                     </div>
+
+                    <?php if (!empty($suggestedProducts)): ?>
+                    <div class="mb-3 p-2 rounded" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span style="font-size: 11.5px; font-weight: 700; color: #475569;"><i class="fas fa-bolt text-warning me-1"></i> Most Selling / Recent:</span>
+                            <?php foreach ($suggestedProducts as $sp): ?>
+                                <button type="button" class="quick-suggest-chip" onclick="quickAddSuggestedProduct(<?= (int)$sp['product_id'] ?>)">
+                                    + <?= htmlspecialchars($sp['product_name']) ?>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <?php endif; ?>
 
                     <div id="product_rows">
                         <?php if (!empty($existingItems)): ?>
                             <?php foreach ($existingItems as $idx => $it): 
                                 $rowPid = (int)$it['product_id'];
                                 $rowMode = $it['mode'] ?? $it['prod_mode'] ?? 'per_piece';
+                                $rowProdMode = $it['prod_mode'] ?: $rowMode;
                                 $rowBase = (float)($it['base_price'] ?? $it['prod_rate'] ?? 0);
                                 $rowAdj = (float)($it['adjustment'] ?? 0);
                                 $rowFinal = (float)($it['final_price'] ?? $it['rate'] ?? ($rowBase + $rowAdj));
@@ -470,37 +496,105 @@ if ($existingItemsRes) {
                                 $rowStock = (float)($it['stock'] ?? 0);
                                 $rowLoc = $it['location_code'] ?? 'Unassigned';
                                 $rowWeight = (float)($it['prod_weight'] ?? 0);
+                                $rowLenLbl = trim((string)($it['length_label'] ?? ''));
+                                $rowSellBy = trim((string)($it['sell_by'] ?? ''));
+                                $rowLengths = $lengthStockMap[$rowPid] ?? [];
+                                $rowProdRate = (float)($it['prod_rate'] ?? 0);
+                                $rowBundleRate = 0.0;
+                                foreach ($all_products as $ap) {
+                                    if ((int)$ap['product_id'] === $rowPid) { $rowBundleRate = (float)($ap['bundle_rate'] ?? 0); break; }
+                                }
                             ?>
-                                <div class="product_row item-card mb-3 p-3 bg-white" style="border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);" data-stock="<?= $rowStock ?>" data-mode="<?= htmlspecialchars($rowMode) ?>" data-weight="<?= $rowWeight ?>">
-                                    <!-- Row 1: Material / Product & Delete Action -->
+                                <div class="product_row item-card mb-3 p-3 bg-white" style="border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);" data-stock="<?= $rowStock ?>" data-mode="<?= htmlspecialchars($rowProdMode) ?>" data-weight="<?= $rowWeight ?>" data-fallback-rate="<?= $rowProdRate ?>" data-bundle-rate="<?= $rowBundleRate ?>" data-loc="<?= htmlspecialchars($rowLoc) ?>">
+                                    <!-- Row 1: Numbering, Material / Product & Actions -->
                                     <div class="d-flex align-items-center gap-2 mb-2">
-                                        <div class="flex-grow-1">
+                                        <span class="item-num-badge"><?= $idx + 1 ?></span>
+                                        <div class="flex-grow-1" style="min-width: 0;">
                                             <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
                                                 <option value="">-- Select Material --</option>
-                                                <?php foreach ($all_products as $p): 
-                                                    $pSelected = ($p['product_id'] == $rowPid) ? 'selected' : '';
-                                                ?>
-                                                    <option value="<?= $p['product_id'] ?>"
-                                                            <?= $pSelected ?>
-                                                            data-rate="<?= (float)$p['rate'] ?>"
-                                                            data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
-                                                            data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
-                                                            data-stock="<?= (float)$p['stock'] ?>"
-                                                            data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
-                                                            data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
-                                                            data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
-                                                        <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
-                                                    </option>
+                                                <?php if (!empty($suggestedProducts)): ?>
+                                                    <optgroup label="⚡ Recent &amp; Most Used">
+                                                        <?php foreach ($suggestedProducts as $sp):
+                                                            $spPid = (int)$sp['product_id'];
+                                                            $spFull = null;
+                                                            foreach ($grouped_products as $catProds) {
+                                                                foreach ($catProds as $cp) {
+                                                                    if ((int)$cp['product_id'] === $spPid) { $spFull = $cp; break 2; }
+                                                                }
+                                                            }
+                                                            if (!$spFull) continue;
+                                                        ?>
+                                                            <option value="<?= $spFull['product_id'] ?>"
+                                                                    data-rate="<?= (float)$spFull['rate'] ?>"
+                                                                    data-bundle-rate="<?= (float)($spFull['bundle_rate'] ?? 0) ?>"
+                                                                    data-mode="<?= htmlspecialchars($spFull['calculation_mode'] ?? 'per_piece') ?>"
+                                                                    data-weight="<?= htmlspecialchars($spFull['weight'] ?? '') ?>"
+                                                                    data-stock="<?= (float)$spFull['stock'] ?>"
+                                                                    data-size="<?= htmlspecialchars($spFull['standard_size'] ?? '') ?>"
+                                                                    data-loc="<?= htmlspecialchars($spFull['location_code'] ?? '') ?>"
+                                                                    data-category="<?= htmlspecialchars($spFull['category_name'] ?? '') ?>"
+                                                                    data-brand="<?= htmlspecialchars($spFull['brand_name'] ?? '') ?>">
+                                                                <?= htmlspecialchars($spFull['product_name']) ?> (₹<?= number_format((float)$spFull['rate'], 2) ?>) | Qty: <?= number_format((float)$spFull['stock'], 2) ?> | Location: <?= htmlspecialchars($spFull['location_code'] ?: 'Unassigned') ?>
+                                                            </option>
+                                                        <?php endforeach; ?>
+                                                    </optgroup>
+                                                <?php endif; ?>
+                                                <?php foreach ($grouped_products as $catLabel => $catProds): ?>
+                                                    <optgroup label="<?= htmlspecialchars($catLabel) ?>">
+                                                        <?php foreach ($catProds as $p):
+                                                            $pSelected = ($p['product_id'] == $rowPid) ? 'selected' : '';
+                                                        ?>
+                                                            <option value="<?= $p['product_id'] ?>"
+                                                                    <?= $pSelected ?>
+                                                                    data-rate="<?= (float)$p['rate'] ?>"
+                                                                    data-bundle-rate="<?= (float)($p['bundle_rate'] ?? 0) ?>"
+                                                                    data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
+                                                                    data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
+                                                                    data-stock="<?= (float)$p['stock'] ?>"
+                                                                    data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
+                                                                    data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
+                                                                    data-category="<?= htmlspecialchars($p['category_name'] ?? '') ?>"
+                                                                    data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
+                                                                <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
+                                                            </option>
+                                                        <?php endforeach; ?>
+                                                    </optgroup>
                                                 <?php endforeach; ?>
                                             </select>
                                         </div>
-                                        <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
-                                            <i class="fas fa-trash-alt"></i>
-                                        </button>
+                                        <div class="d-flex align-items-center gap-1">
+                                            <button type="button" class="btn btn-outline-secondary move_row_up" title="Move Up" style="border-radius: 6px; padding: 6px 8px; height: 38px;"><i class="fas fa-arrow-up"></i></button>
+                                            <button type="button" class="btn btn-outline-secondary move_row_down" title="Move Down" style="border-radius: 6px; padding: 6px 8px; height: 38px;"><i class="fas fa-arrow-down"></i></button>
+                                            <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </div>
                                     </div>
 
                                     <!-- Row 1 Meta: Chips, Badges & Allocator Button -->
                                     <div class="meta-row d-flex flex-wrap align-items-center gap-2 mb-3">
+                                        <select name="length_label[]" class="form-select form-select-sm length_select" style="<?= empty($rowLengths) ? 'display:none;' : '' ?> max-width: 240px; font-size: 12px; font-weight: 600; border-color: #93c5fd; background-color: #eff6ff; color: #1e40af;">
+                                            <?php if (empty($rowLengths)): ?>
+                                                <option value="<?= htmlspecialchars($rowLenLbl) ?>" selected><?= htmlspecialchars($rowLenLbl) ?></option>
+                                            <?php else: ?>
+                                                <?php foreach ($rowLengths as $ls):
+                                                    $lLbl = $ls['length_label'];
+                                                    $wtTxt = ((float)$ls['weight_per_piece'] > 0) ? " | {$ls['weight_per_piece']} kg" : '';
+                                                ?>
+                                                    <option value="<?= htmlspecialchars($lLbl) ?>" <?= (strcasecmp($lLbl, $rowLenLbl) === 0) ? 'selected' : '' ?>>
+                                                        <?= htmlspecialchars($lLbl) ?> (Stock: <?= $ls['quantity'] ?><?= $wtTxt ?>)
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </select>
+                                        <select name="sell_by[]" class="form-select form-select-sm sell_by_select" style="<?= ($rowProdMode !== 'per_meter') ? 'display:none;' : '' ?> max-width: 230px; font-size: 12px; font-weight: 600; border-color: #6ee7b7; background-color: #ecfdf5; color: #065f46;">
+                                            <?php if ($rowProdMode !== 'per_meter'): ?>
+                                                <option value="" selected></option>
+                                            <?php else: ?>
+                                                <option value="meter" <?= ($rowSellBy !== 'bundle') ? 'selected' : '' ?>>Sell By: Meter (₹<?= number_format($rowProdRate, 2) ?>/m)</option>
+                                                <option value="bundle" <?= ($rowSellBy === 'bundle') ? 'selected' : '' ?>>Sell By: Full Bundle/Roll<?= $rowBundleRate > 0 ? ' (₹' . number_format($rowBundleRate, 2) . ')' : '' ?></option>
+                                            <?php endif; ?>
+                                        </select>
                                         <span class="stock-chip stock-chip-display <?= $rowStock <= 0 ? 'low' : '' ?>">
                                             <i class="fas fa-boxes"></i> In Stock: <?= $rowStock ?>
                                         </span>
@@ -509,15 +603,17 @@ if ($existingItemsRes) {
                                             <?= $rowWeight > 0 ? " &middot; {$rowWeight} kg/pc" : '' ?>
                                         </span>
                                         <?php
-                                            $liveRate = (float)($it['live_rate'] ?? $rowBase);
+                                            $liveRawRate = (float)($it['live_rate'] ?? $rowBase);
                                             $liveWeight = (float)preg_replace('/[^0-9.]/', '', (string)($it['live_weight'] ?? $rowWeight));
-                                            if (abs($liveRate - $rowBase) > 0.01):
+                                            $sizeTxt = trim($rowLenLbl . ' ' . ($it['standard_size'] ?? '') . ' ' . ($it['product_name'] ?? ''));
+                                            $liveUnitRate = calculateQuotationUnitRate($liveRawRate, $it['prod_mode'] ?: $rowMode, $liveWeight, $sizeTxt);
+                                            if (abs($liveUnitRate - $rowBase) > 0.01):
                                         ?>
                                             <span class="badge bg-warning text-dark price-alert-badge d-inline-flex align-items-center gap-1" style="font-size: 11px; padding: 4px 8px;">
                                                 <i class="fas fa-exclamation-triangle"></i>
-                                                Price Updated: ₹<?= number_format($rowBase, 2) ?> &rarr; ₹<?= number_format($liveRate, 2) ?>
+                                                Price Updated: ₹<?= number_format($rowBase, 2) ?> &rarr; ₹<?= number_format($liveUnitRate, 2) ?>
                                                 <button type="button" class="btn btn-dark btn-sm py-0 px-2 ms-1 apply-latest-price-btn"
-                                                        data-latest-rate="<?= $liveRate ?>"
+                                                        data-latest-rate="<?= $liveUnitRate ?>"
                                                         data-latest-weight="<?= $liveWeight ?>"
                                                         style="font-size: 10.5px;">
                                                     Update This Price
@@ -537,7 +633,7 @@ if ($existingItemsRes) {
                                             <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Rate (₹)</label>
                                             <input type="number" step="any" name="final_price[]" class="form-control final_price" value="<?= number_format($rowFinal, 2, '.', '') ?>" required style="font-size: 13px; font-weight: 700; color: #1E5AA8; height: 38px;">
                                             <input type="hidden" name="base_price[]" class="base_price" value="<?= number_format($rowBase, 2, '.', '') ?>">
-                                            <input type="hidden" name="adjustment[]" class="adjustment" value="0">
+                                            <input type="hidden" name="adjustment[]" class="adjustment" value="<?= number_format((float)($it['adjustment'] ?? 0), 2, '.', '') ?>">
                                         </div>
                                         <div class="col-md-3 col-6">
                                             <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Quantity</label>
@@ -548,37 +644,53 @@ if ($existingItemsRes) {
                                             <label class="form-label text-muted mb-1" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Subtotal (₹)</label>
                                             <input type="text" name="subtotal[]" class="form-control subtotal" readonly value="<?= number_format($rowSubtotal, 2, '.', '') ?>" style="font-size: 14px; font-weight: 800; color: #1E5AA8; background: #f8fafc; height: 38px;">
                                         </div>
+                                        <div class="col-12 mt-1">
+                                            <input type="text" name="item_description[]" class="form-control form-control-sm" value="<?= htmlspecialchars($it['item_description'] ?? '') ?>" placeholder="Optional item note / description" style="font-size: 12px;">
+                                        </div>
                                     </div>
                                 </div>
                             <?php endforeach; ?>
                         <?php else: ?>
                             <div class="product_row item-card mb-3 p-3 bg-white" style="border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
-                                <!-- Row 1: Material / Product & Delete Action -->
+                                <!-- Row 1: Numbering, Material / Product & Actions -->
                                 <div class="d-flex align-items-center gap-2 mb-2">
-                                    <div class="flex-grow-1">
+                                    <span class="item-num-badge">1</span>
+                                    <div class="flex-grow-1" style="min-width: 0;">
                                         <select name="product_id[]" class="form-select product_select" required style="font-size: 13px;">
                                             <option value="">-- Select Material --</option>
-                                            <?php foreach ($all_products as $p): ?>
-                                                <option value="<?= $p['product_id'] ?>"
-                                                        data-rate="<?= (float)$p['rate'] ?>"
-                                                        data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
-                                                        data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
-                                                        data-stock="<?= (float)$p['stock'] ?>"
-                                                        data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
-                                                        data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
-                                                        data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
-                                                    <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
-                                                </option>
+                                            <?php foreach ($grouped_products as $catLabel => $catProds): ?>
+                                                <optgroup label="<?= htmlspecialchars($catLabel) ?>">
+                                                    <?php foreach ($catProds as $p): ?>
+                                                        <option value="<?= $p['product_id'] ?>"
+                                                                data-rate="<?= (float)$p['rate'] ?>"
+                                                                data-bundle-rate="<?= (float)($p['bundle_rate'] ?? 0) ?>"
+                                                                data-mode="<?= htmlspecialchars($p['calculation_mode'] ?? 'per_piece') ?>"
+                                                                data-weight="<?= htmlspecialchars($p['weight'] ?? '') ?>"
+                                                                data-stock="<?= (float)$p['stock'] ?>"
+                                                                data-size="<?= htmlspecialchars($p['standard_size'] ?? '') ?>"
+                                                                data-loc="<?= htmlspecialchars($p['location_code'] ?? '') ?>"
+                                                                data-category="<?= htmlspecialchars($p['category_name'] ?? '') ?>"
+                                                                data-brand="<?= htmlspecialchars($p['brand_name'] ?? '') ?>">
+                                                            <?= htmlspecialchars($p['product_name']) ?> (₹<?= number_format((float)$p['rate'], 2) ?>) | Qty: <?= number_format((float)$p['stock'], 2) ?> | Location: <?= htmlspecialchars($p['location_code'] ?: 'Unassigned') ?>
+                                                        </option>
+                                                    <?php endforeach; ?>
+                                                </optgroup>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
-                                    <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </button>
+                                    <div class="d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-outline-secondary move_row_up" title="Move Up" style="border-radius: 6px; padding: 6px 8px; height: 38px;"><i class="fas fa-arrow-up"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary move_row_down" title="Move Down" style="border-radius: 6px; padding: 6px 8px; height: 38px;"><i class="fas fa-arrow-down"></i></button>
+                                        <button type="button" class="btn btn-outline-danger remove_row" title="Remove Item" style="border-radius: 6px; padding: 6px 12px; height: 38px;">
+                                            <i class="fas fa-trash-alt"></i>
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <!-- Row 1 Meta: Chips, Badges & Allocator Button -->
                                 <div class="meta-row d-flex flex-wrap align-items-center gap-2 mb-3">
+                                    <select name="length_label[]" class="form-select form-select-sm length_select" style="display:none; max-width: 240px; font-size: 12px; font-weight: 600; border-color: #93c5fd; background-color: #eff6ff; color: #1e40af;"><option value="" selected></option></select>
+                                    <select name="sell_by[]" class="form-select form-select-sm sell_by_select" style="display:none; max-width: 230px; font-size: 12px; font-weight: 600; border-color: #6ee7b7; background-color: #ecfdf5; color: #065f46;"><option value="" selected></option></select>
                                     <span class="stock-chip stock-chip-display"><i class="fas fa-boxes"></i> Stock: -</span>
                                     <span class="location-chip" style="font-size: 11px; color:#475569;"><i class="fas fa-map-marker-alt"></i> Yard: -</span>
                                     <input type="hidden" class="stock_display">
@@ -766,13 +878,85 @@ function initProductSelect2(context) {
         $(this).select2({
             placeholder: '-- Search & Select Material --',
             allowClear: true,
-            width: '100%'
+            width: '100%',
+            matcher: window.smartProductMatcher,
+            sorter: window.smartProductSorter
+        });
+        $(this).off('select2:select').on('select2:select', function(e) {
+            if (typeof window.recordRecentProductPick === 'function') window.recordRecentProductPick(e.params?.data?.id);
         });
         $(this).off('select2:open').on('select2:open', function() {
             const sf = document.querySelector('.select2-container--open .select2-search__field');
             if (sf) sf.focus();
         });
     });
+}
+
+function renumberProductRows() {
+    const rows = $('.product_row');
+    rows.each(function(i) {
+        $(this).find('.item-num-badge').text(i + 1);
+    });
+    const cnt = rows.length;
+    $('#itemsCountBadge').text(cnt + (cnt === 1 ? ' item' : ' items'));
+}
+
+function quickAddSuggestedProduct(productId) {
+    let targetRow = null;
+    $('.product_row').each(function() {
+        if (!$(this).find('.product_select').val()) {
+            targetRow = $(this);
+            return false;
+        }
+    });
+    if (!targetRow) {
+        $('#add_product').trigger('click');
+        targetRow = $('.product_row:last');
+    }
+    targetRow.find('.product_select').val(String(productId)).trigger('change');
+}
+
+const productLengthStockMap = <?= json_encode($lengthStockMap, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+function applySelectedLengthToRow(row, lengthObj, fallbackRate, fallbackWeight, fallbackStock, loc) {
+    const rate = (lengthObj && parseFloat(lengthObj.rate) > 0) ? parseFloat(lengthObj.rate) : fallbackRate;
+    const weight = (lengthObj && parseFloat(lengthObj.weight_per_piece) > 0) ? parseFloat(lengthObj.weight_per_piece) : fallbackWeight;
+    const stock = lengthObj ? (parseFloat(lengthObj.quantity) || 0) : fallbackStock;
+
+    row.find('.stock_display').val(stock);
+    row.data('stock', stock);
+    row.data('weight', weight);
+
+    const stockChip = row.find('.stock-chip-display');
+    const lenPrefix = lengthObj ? (lengthObj.length_label + ' Stock: ') : 'In Stock: ';
+    if (stock <= 0) {
+        stockChip.addClass('low').html('<i class="fas fa-exclamation-triangle"></i> ' + (lengthObj ? lengthObj.length_label + ': ' : '') + 'Out of Stock');
+    } else {
+        stockChip.removeClass('low').html('<i class="fas fa-boxes"></i> ' + lenPrefix + stock);
+    }
+
+    let yardText = '<i class="fas fa-map-marker-alt"></i> Yard: ' + loc;
+    if (weight > 0) {
+        yardText += ' &middot; ' + weight + ' kg/pc';
+    }
+    row.find('.location-chip').html(yardText);
+
+    const adj = parseFloat(row.find('.adjustment').val()) || 0;
+    const mode = row.data('mode') || 'per_piece';
+    let unitRate = rate;
+    if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
+        unitRate = rate * weight;
+    } else if (mode === 'per_foot') {
+        const selOpt = row.find('.product_select option:selected');
+        const lenTxt = (lengthObj && lengthObj.length_label) ? lengthObj.length_label : (row.find('.length_select').val() || '');
+        const szTxt = String(lenTxt + ' ' + (selOpt.data('size') || '') + ' ' + (selOpt.text() || ''));
+        const ftMatch = szTxt.match(/(\d+(?:\.\d+)?)\s*ft/i);
+        const sizeFt = ftMatch ? parseFloat(ftMatch[1]) : 0;
+        if (sizeFt > 0) unitRate = rate * sizeFt;
+    }
+    row.find('.base_price').val(unitRate.toFixed(2));
+    row.find('.final_price').val((unitRate + adj).toFixed(2));
+    recalcRow(row);
 }
 
 $(document).ready(function() {
@@ -864,18 +1048,24 @@ $(document).ready(function() {
 $(document).on('change', '.product_select', function () {
     const row = $(this).closest('.product_row');
     const selectedOption = $(this).find('option:selected');
+    const lenSelect = row.find('.length_select');
+    const sellBySel = row.find('.sell_by_select');
 
     if (!$(this).val()) {
         row.find('.base_price, .adjustment, .final_price, .subtotal, .calc_mode').val('');
         row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
         row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
+        lenSelect.hide().html('<option value="" selected></option>');
+        sellBySel.hide().html('<option value="" selected></option>');
         row.find('.stock-warning').hide();
         row.removeData('stock').removeData('mode').removeData('weight');
         recalcAll();
         return;
     }
 
+    const productId = $(this).val();
     const rate = parseFloat(selectedOption.data('rate')) || 0;
+    const bundleRate = parseFloat(selectedOption.data('bundle-rate')) || 0;
     const mode = selectedOption.data('mode') || 'per_piece';
     const weight = parseFloat(String(selectedOption.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
     const stock = parseFloat(selectedOption.data('stock')) || 0;
@@ -890,31 +1080,75 @@ $(document).on('change', '.product_select', function () {
     };
     const modeText = modeLabels[mode] || mode;
 
-    row.find('.base_price').val(rate.toFixed(2));
     row.find('.calc_mode').val(modeText);
-    row.find('.stock_display').val(stock);
-    row.data('stock', stock);
     row.data('mode', mode);
-    row.data('weight', weight);
+    row.data('fallbackRate', rate);
+    row.data('bundleRate', bundleRate);
+    row.data('fallbackWeight', weight);
+    row.data('fallbackStock', stock);
+    row.data('loc', loc);
 
-    const stockChip = row.find('.stock-chip-display');
-    stockChip.html('<i class="fas fa-boxes"></i> Stock: ' + stock);
-    if (stock <= 0) {
-        stockChip.addClass('low').html('<i class="fas fa-exclamation-triangle"></i> Out of Stock');
+    if (mode === 'per_meter') {
+        sellBySel.empty();
+        sellBySel.append(`<option value="meter">Sell By: Meter (₹${rate.toFixed(2)}/m)</option>`);
+        sellBySel.append(`<option value="bundle">Sell By: Full Bundle/Roll${bundleRate > 0 ? ' (₹' + bundleRate.toFixed(2) + ')' : ''}</option>`);
+        sellBySel.val('meter').show();
     } else {
-        stockChip.removeClass('low');
+        sellBySel.hide().html('<option value="" selected></option>');
     }
 
-    let yardText = '<i class="fas fa-map-marker-alt"></i> Yard: ' + loc;
-    if (weight > 0) {
-        yardText += ' &middot; ' + weight + ' kg/pc';
+    const curQty = parseFloat(row.find('.qty').val());
+    if (!curQty || curQty <= 0) {
+        row.find('.qty').val(1);
     }
-    row.find('.location-chip').html(yardText);
 
+    const lengths = productLengthStockMap[productId] || [];
+    if (lengths.length > 0) {
+        lenSelect.empty();
+        lengths.forEach((l, idx) => {
+            const wtTxt = l.weight_per_piece > 0 ? ` | ${l.weight_per_piece} kg` : '';
+            const opt = $('<option></option>')
+                .val(l.length_label)
+                .text(`${l.length_label} (Stock: ${l.quantity}${wtTxt})`)
+                .data('lengthObj', l);
+            if (idx === 0) opt.prop('selected', true);
+            lenSelect.append(opt);
+        });
+        lenSelect.show();
+        applySelectedLengthToRow(row, lengths[0], rate, weight, stock, loc);
+    } else {
+        lenSelect.hide().html('<option value="" selected></option>');
+        applySelectedLengthToRow(row, null, rate, weight, stock, loc);
+    }
+});
+
+$(document).on('change', '.sell_by_select', function () {
+    const row = $(this).closest('.product_row');
+    const sb = $(this).val();
+    const meterRate = parseFloat(row.data('fallbackRate')) || 0;
+    const bundleRate = parseFloat(row.data('bundleRate')) || 0;
     const adj = parseFloat(row.find('.adjustment').val()) || 0;
-    row.find('.final_price').val((rate + adj).toFixed(2));
-
+    const chosenRate = (sb === 'bundle') ? (bundleRate > 0 ? bundleRate : meterRate) : meterRate;
+    row.find('.calc_mode').val(sb === 'bundle' ? 'Per Bundle' : 'Per Meter');
+    row.find('.base_price').val(chosenRate.toFixed(2));
+    row.find('.final_price').val((chosenRate + adj).toFixed(2));
     recalcRow(row);
+});
+
+$(document).on('change', '.length_select', function () {
+    const row = $(this).closest('.product_row');
+    const pid = row.find('.product_select').val();
+    const val = $(this).val();
+    const lengths = productLengthStockMap[pid] || [];
+    const lengthObj = lengths.find(l => l.length_label === val) || null;
+    applySelectedLengthToRow(
+        row,
+        lengthObj,
+        parseFloat(row.data('fallbackRate')) || 0,
+        parseFloat(row.data('fallbackWeight')) || 0,
+        parseFloat(row.data('fallbackStock')) || 0,
+        row.data('loc') || 'Unassigned'
+    );
 });
 
 // Adjustment input
@@ -936,19 +1170,9 @@ function recalcRow(row) {
     const finalPrice = parseFloat(row.find('.final_price').val()) || 0;
     const qty = parseFloat(row.find('.qty').val()) || 0;
     const stock = parseFloat(row.data('stock')) || 0;
-    const mode = row.data('mode') || 'per_piece';
-    const weight = parseFloat(String(row.data('weight') || '').replace(/[^0-9.]/g, '')) || 0;
 
-    let subtotal = finalPrice * qty;
-    if ((mode === 'weight_x_cost' || mode === 'Weight x Cost') && weight > 0) {
-        subtotal = finalPrice * qty * weight;
-    } else if (mode === 'per_foot') {
-        const selOpt = row.find('.product_select option:selected');
-        const szTxt = String(selOpt.data('size') || selOpt.text() || '');
-        const ftMatch = szTxt.match(/(\d+(?:\.\d+)?)\s*ft/i);
-        const sizeFt = ftMatch ? parseFloat(ftMatch[1]) : 0;
-        if (sizeFt > 0) subtotal = finalPrice * qty * sizeFt;
-    }
+    // finalPrice already represents the effective per-unit rate (weight*rate or ft*rate)
+    const subtotal = finalPrice * qty;
     row.find('.subtotal').val(subtotal.toFixed(2));
 
     if (qty > stock && row.find('.product_select').val()) {
@@ -1008,12 +1232,15 @@ $('#add_product').click(function () {
     row.find('.bundle_allocation_input').remove();
     row.find('.select2-container').remove();
     row.find('select.product_select').removeClass('select2-hidden-accessible').val('').show();
+    row.find('.length_select').hide().html('<option value="" selected></option>');
+    row.find('.sell_by_select').hide().html('<option value="" selected></option>');
     row.find('.stock-chip-display').html('<i class="fas fa-boxes"></i> Stock: -').removeClass('low');
     row.find('.location-chip').html('<i class="fas fa-map-marker-alt"></i> Yard: -');
     row.find('.stock-warning').hide();
-    row.removeData('stock').removeData('mode').removeData('weight');
+    row.removeData('stock').removeData('mode').removeData('weight').removeData('fallbackRate').removeData('bundleRate');
     $('#product_rows').append(row);
     initProductSelect2(row);
+    renumberProductRows();
 });
 
 // Remove Row
@@ -1021,9 +1248,25 @@ $(document).on('click', '.remove_row', function () {
     if ($('.product_row').length > 1) {
         $(this).closest('.product_row').remove();
         recalcAll();
+        renumberProductRows();
     } else {
         alert('Quotation must contain at least one line item.');
     }
+});
+
+// Move Row Up / Down
+$(document).on('click', '.move_row_up, .move_row_down', function () {
+    const row = $(this).closest('.product_row');
+    const isUp = $(this).hasClass('move_row_up');
+    const sibling = isUp ? row.prev('.product_row') : row.next('.product_row');
+    if (!sibling.length) return;
+    const sel = row.find('select.product_select');
+    const val = sel.val();
+    if (sel.hasClass('select2-hidden-accessible')) sel.select2('destroy');
+    if (isUp) sibling.before(row); else sibling.after(row);
+    sel.val(val);
+    initProductSelect2(row);
+    renumberProductRows();
 });
 
 // Form Submit Validation

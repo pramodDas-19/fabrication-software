@@ -1,15 +1,15 @@
 <?php
 header('Content-Type: application/json');
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/rbac_helper.php';
+require_once __DIR__ . '/../src/config/length_stock_helper.php';
+require_once __DIR__ . '/../src/config/erp_enhancements_helper.php';
 
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
 
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
-    exit;
-}
+requireRoles(['admin'], true);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode(['status' => 'error', 'message' => 'Invalid request method.']);
@@ -22,7 +22,7 @@ if ($productId <= 0) {
     exit;
 }
 
-$existing = $conn->query("SELECT image FROM products WHERE product_id = $productId");
+$existing = $conn->query("SELECT image, quantity FROM products WHERE product_id = $productId");
 if (!$existing || $existing->num_rows === 0) {
     echo json_encode(['status' => 'error', 'message' => 'Product not found.']);
     exit;
@@ -84,9 +84,6 @@ foreach ($rawLocations as $i => $locCode) {
         continue;
     }
     $qty = (int)($rawQtys[$i] ?? 0);
-    if ($qty < 0) {
-        $qty = 0;
-    }
     $zoneVal = trim($conn->real_escape_string($rawZones[$i] ?? ''));
     if ($primaryLocation === null) {
         $primaryLocation = $locCode;
@@ -95,8 +92,8 @@ foreach ($rawLocations as $i => $locCode) {
     $newLocationMap[$locCode] = ($newLocationMap[$locCode] ?? 0) + $qty;
 }
 
-if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $size === '' || $sellingPrice <= 0) {
-    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, Size, and Price/Rate are required.']);
+if ($categoryId <= 0 || $productName === '' || $measurementMethod === '' || $sellingPrice < 0) {
+    echo json_encode(['status' => 'error', 'message' => 'Category, Product Name, Measurement Method, and valid Price/Rate are required.']);
     exit;
 }
 
@@ -110,7 +107,7 @@ foreach (array_keys($newLocationMap) as $locCode) {
 
 $storageLocation = $primaryLocation !== null ? $primaryLocation : 'UNASSIGNED';
 $zone = $primaryZone;
-$totalQuantity = array_sum($newLocationMap);
+$totalQuantity = !empty($newLocationMap) ? array_sum($newLocationMap) : (float)($existingProduct['quantity'] ?? 0);
 
 $catCheck = $conn->query("SELECT category_id FROM categories WHERE category_id = $categoryId");
 if (!$catCheck || $catCheck->num_rows === 0) {
@@ -196,6 +193,9 @@ if ($conn->query($sql)) {
     foreach ($newLocationMap as $code => $qty) {
         $conn->query("INSERT INTO product_locations (product_id, location_code, quantity) VALUES ($productId, '$code', $qty)");
     }
+
+    syncProductTotalFromLengths($conn, $productId);
+    logActivity($conn, 'Products', "Updated product #$productId: $productName", '', "Rate: ₹" . number_format((float)$sellingPrice, 2));
 
     echo json_encode([
         'status' => 'success',

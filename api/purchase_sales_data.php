@@ -12,11 +12,16 @@ for ($i = 1; $i <= 12; $i++) {
     $monthStr = sprintf('%02d', $i);
     $yearStr = date('Y');
 
+    $isSqlite = (stripos(get_class($conn), 'sqlite') !== false);
+    $whereClause = $isSqlite
+        ? "strftime('%m', invoice_date) = '$monthStr' AND strftime('%Y', invoice_date) = '$yearStr'"
+        : "MONTH(invoice_date) = " . (int)$i . " AND YEAR(invoice_date) = " . (int)$yearStr;
+
     // Count invoices for the month
     $query = $conn->query("
         SELECT COUNT(*) AS count 
         FROM purchase_invoices 
-        WHERE strftime('%m', invoice_date) = '$monthStr' AND strftime('%Y', invoice_date) = '$yearStr'
+        WHERE $whereClause
     ");
     $row = $query ? $query->fetch_assoc() : ['count' => 0];
     $purchase_counts[] = (int)($row['count'] ?? 0);

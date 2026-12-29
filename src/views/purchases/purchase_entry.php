@@ -649,7 +649,7 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                         <input type="hidden" id="lineRate" value="0">
                         <div class="form-row">
                             <div class="form-group">
-                                <label>Quantity Received <span class="required">*</span></label>
+                                <label id="lineQuantityLabel">Quantity Received <span class="required">*</span></label>
                                 <input type="number" id="lineQuantity" class="form-control" min="1" placeholder="e.g. 50">
                             </div>
                             <div class="form-group" id="lengthFieldWrapper" style="display:none;">
@@ -663,24 +663,22 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                                     <option value="22 ft">22 ft</option>
                                     <option value="custom">Custom / Other (ft)</option>
                                 </select>
-                                <input type="text" id="lineLengthCustom" class="form-control mt-1" style="display:none;" placeholder="e.g. 12 ft or 24 ft">
+                                <input type="text" id="lineLengthCustom" class="form-control mt-1" style="display:none;" placeholder="e.g. 12 ft or 24 ft" oninput="syncWeightForSelectedLength()">
                             </div>
-                            <div class="form-group">
+                            <div class="form-group" id="weightFieldWrapper">
                                 <label>Weight per Piece (kg) <span style="font-weight:400; color:#64748b;">(Optional)</span></label>
                                 <input type="number" step="0.001" id="lineWeightPerPiece" class="form-control" placeholder="Optional — e.g. 12.50">
+                            </div>
+                            <div class="form-group" id="bundleMeterWrapper" style="display:none;">
+                                <label>Meters per Bundle <span class="required">*</span></label>
+                                <input type="number" step="0.01" min="0.1" id="lineBundleMeters" class="form-control" placeholder="e.g. 10 or 15">
                             </div>
                         </div>
                         <div class="form-row">
                             <div class="form-group">
                                 <label>Storage Location <span class="required">*</span></label>
-                                <select id="lineLocation" class="form-control" onchange="populateGridSelect(this.value)">
+                                <select id="lineLocation" class="form-control">
                                     <option value="">Loading locations…</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label>Storage Grid <span class="required">*</span></label>
-                                <select id="lineGrid" class="form-control">
-                                    <option value="">Select location first</option>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -821,9 +819,9 @@ if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
                             <ul id="finalPricesList" style="margin: 8px 0 0 0; padding-left: 20px; font-weight: 700; color: var(--primary);"></ul>
                         </div>
                     </div>
-                    <div style="margin-top: 32px;">
+                    <div style="margin-top: 32px; display: flex; justify-content: center; gap: 12px;">
                         <button type="button" class="btn btn-primary" onclick="resetForm()">Add Another Entry</button>
-                        <button type="button" class="btn btn-secondary" onclick="window.location.href='inventory.php'">View All Invoices</button>
+                        <button type="button" class="btn btn-secondary" onclick="window.location.href='/index.php'">Exit</button>
                     </div>
                 </div>
             </div>
@@ -886,6 +884,76 @@ function isLengthClassifiedCategory(catName) {
     return norm.includes('angle') && norm.includes('beam') && norm.includes('flat');
 }
 
+function normalizeLengthStr(raw) {
+    const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!s) return '';
+    const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:ft|feet)?$/i);
+    if (m) return m[1] + ' ft';
+    return s;
+}
+
+function populateLineLengthOptions(prod) {
+    const sel = document.getElementById('lineLength');
+    if (!sel) return;
+    const saved = (prod && Array.isArray(prod.lengths)) ? prod.lengths : [];
+    const seen = new Set();
+    let html = '<option value="">Select length…</option>';
+    saved.forEach(l => {
+        const lbl = String(l.length_label || '').trim();
+        if (!lbl) return;
+        const norm = normalizeLengthStr(lbl);
+        if (seen.has(norm)) return;
+        seen.add(norm);
+        const wt = parseFloat(l.weight_per_piece) || 0;
+        const wtTxt = wt > 0 ? ` (${wt} kg)` : '';
+        html += `<option value="${escapeAttr(lbl)}">${escapeHtml(lbl)}${wtTxt}</option>`;
+    });
+    ['18 ft', '19 ft', '20 ft', '21 ft', '22 ft'].forEach(std => {
+        const norm = normalizeLengthStr(std);
+        if (!seen.has(norm)) {
+            seen.add(norm);
+            html += `<option value="${std}">${std}</option>`;
+        }
+    });
+    html += '<option value="custom">Custom / Other (ft)</option>';
+    sel.innerHTML = html;
+
+    const isPolishBar = prod && (
+        String(prod.subcategory || '').toLowerCase().includes('polish') ||
+        String(prod.name || '').toLowerCase().includes('polish')
+    );
+    if (isPolishBar && saved.length > 0 && saved[0].length_label) {
+        sel.value = String(saved[0].length_label).trim();
+        onLineLengthChange();
+    }
+}
+
+function syncWeightForSelectedLength() {
+    const pid = document.getElementById('lineProduct')?.value;
+    const prod = pid ? lineProductsMap[pid] : null;
+    const sel = document.getElementById('lineLength');
+    const custom = document.getElementById('lineLengthCustom');
+    const weightPcInput = document.getElementById('lineWeightPerPiece');
+    const rateInput = document.getElementById('lineRate');
+    if (!prod || !sel || !weightPcInput) return;
+
+    const rawLen = (sel.value === 'custom') ? (custom?.value || '') : sel.value;
+    const norm = normalizeLengthStr(rawLen);
+    if (!norm) return;
+
+    const saved = Array.isArray(prod.lengths) ? prod.lengths : [];
+    const match = saved.find(l => normalizeLengthStr(l.length_label) === norm);
+    if (match) {
+        const wt = parseFloat(match.weight_per_piece) || 0;
+        weightPcInput.value = wt > 0 ? wt : '';
+        const rt = parseFloat(match.rate) || 0;
+        if (rateInput && rt > 0) rateInput.value = rt.toFixed(2);
+    } else {
+        // Custom or unrecorded length: clear so user enters weight for this specific length
+        weightPcInput.value = '';
+    }
+}
+
 function onLineLengthChange() {
     const sel = document.getElementById('lineLength');
     const custom = document.getElementById('lineLengthCustom');
@@ -893,6 +961,7 @@ function onLineLengthChange() {
         custom.style.display = (sel.value === 'custom') ? '' : 'none';
         if (sel.value !== 'custom') custom.value = '';
     }
+    syncWeightForSelectedLength();
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -929,14 +998,46 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        if (lenWrap) {
-            lenWrap.style.display = isLengthClassifiedCategory(prod.category) ? '' : 'none';
+        const hasLengths = Array.isArray(prod.lengths) && prod.lengths.length > 0;
+        const isBundleOrMeter = (prod.mode === 'per_meter' || prod.mode === 'per_bundle');
+        const isPerFoot = (prod.mode === 'per_foot');
+        const wtWrap = document.getElementById('weightFieldWrapper');
+        const bmWrap = document.getElementById('bundleMeterWrapper');
+        const bmInput = document.getElementById('lineBundleMeters');
+        const qtyLbl = document.getElementById('lineQuantityLabel');
+
+        if (wtWrap) wtWrap.style.display = (isBundleOrMeter || isPerFoot) ? 'none' : '';
+        if (bmWrap) bmWrap.style.display = isBundleOrMeter ? '' : 'none';
+        if (qtyLbl) qtyLbl.innerHTML = isBundleOrMeter ? 'Quantity of Bundles <span class="required">*</span>' : 'Quantity Received <span class="required">*</span>';
+        if (bmInput) {
+            bmInput.value = '';
+            if (isBundleOrMeter) {
+                const mMatch = String((prod.size || '') + ' ' + (prod.name || '')).match(/(\d+(?:\.\d+)?)\s*(?:m|mtr|mtrs|meter)/i);
+                if (mMatch) bmInput.value = mMatch[1];
+            }
         }
+
+        if (lenWrap) {
+            lenWrap.style.display = (isLengthClassifiedCategory(prod.category) || hasLengths || isPerFoot) ? '' : 'none';
+        }
+        populateLineLengthOptions(prod);
 
         categoryInput.value = prod.category || '';
         subcategoryInput.value = prod.subcategory || '';
         infoBox.style.display = '';
-        infoBox.innerHTML = `<strong>${escapeHtml(prod.mode || 'Not specified')}</strong> &middot; Current Stock: ${prod.stock} pcs` +
+        const modePretty = {
+            'weight_x_cost': 'Weight × Rate (per kg)',
+            'per_kg': 'Weight × Rate (per kg)',
+            'per_piece': 'Per Piece',
+            'per_foot': 'Per Foot (Length × Rate)',
+            'per_meter': 'Per Meter (Bundle/Roll)',
+            'per_bundle': 'Per Bundle'
+        }[prod.mode] || prod.mode || 'Standard';
+        infoBox.innerHTML = `<strong>${escapeHtml(modePretty)}</strong> &middot; Current Stock: ${prod.stock} pcs` +
+            (prod.mode === 'per_meter'
+                ? (prod.rate > 0 ? ` &middot; Meter: <strong>₹${parseFloat(prod.rate).toFixed(2)}</strong>` : '') +
+                  (prod.bundle_rate > 0 ? ` &middot; Bundle/Roll: <strong>₹${parseFloat(prod.bundle_rate).toFixed(2)}</strong>` : '')
+                : (prod.rate > 0 ? ` &middot; Current Rate: <strong>₹${parseFloat(prod.rate).toFixed(2)}</strong>` : '')) +
             (prod.location ? ` &middot; Home Location: <strong>${escapeHtml(prod.location)}</strong>` : '');
 
         // Pre-fill suggested standard unit weight or rate if present, but keep completely editable
@@ -967,7 +1068,12 @@ function initProductSelect2() {
     $('#lineProduct').select2({
         placeholder: 'Search and select product...',
         allowClear: true,
-        width: '100%'
+        width: '100%',
+        matcher: window.smartProductMatcher,
+        sorter: window.smartProductSorter
+    });
+    $('#lineProduct').off('select2:select').on('select2:select', function(e) {
+        if (typeof window.recordRecentProductPick === 'function') window.recordRecentProductPick(e.params?.data?.id);
     });
     $('#lineProduct').off('select2:open').on('select2:open', function() {
         const searchField = document.querySelector('.select2-container--open .select2-search__field');
@@ -990,6 +1096,19 @@ function loadLineProducts() {
             initProductSelect2();
             return;
         }
+        const recentIds = (typeof window.getRecentProductPicks === 'function') ? window.getRecentProductPicks() : [];
+        const serverSuggested = Array.isArray(res.suggested_ids) ? res.suggested_ids : [];
+        const mergedSugIds = [...new Set([...recentIds, ...serverSuggested])].slice(0, 8);
+        let sugHtml = '';
+        const sugOpts = mergedSugIds
+            .map(id => lineProductsMap[id])
+            .filter(Boolean)
+            .map(p => `<option value="${p.id}" data-category="${escapeAttr(p.category || '')}" data-brand="${escapeAttr(p.brand || '')}" data-size="${escapeAttr(p.size || '')}" data-loc="${escapeAttr(p.location || '')}">${escapeHtml(p.name)} (Stock: ${p.stock})</option>`)
+            .join('');
+        if (sugOpts) {
+            sugHtml = `<optgroup label="⚡ Recent &amp; Most Used">${sugOpts}</optgroup>`;
+        }
+
         const grouped = {};
         prods.forEach(p => {
             const cat = p.category || 'Uncategorized';
@@ -997,11 +1116,11 @@ function loadLineProducts() {
             grouped[cat].push(p);
         });
         const sortedCats = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
-        sel.innerHTML = '<option value="">Search or select product...</option>' +
+        sel.innerHTML = '<option value="">Search or select product...</option>' + sugHtml +
             sortedCats.map(cat => {
                 const opts = grouped[cat]
                     .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-                    .map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.size ? ' - ' + escapeHtml(p.size) : ''} (Stock: ${p.stock})</option>`)
+                    .map(p => `<option value="${p.id}" data-category="${escapeAttr(p.category || '')}" data-brand="${escapeAttr(p.brand || '')}" data-size="${escapeAttr(p.size || '')}" data-loc="${escapeAttr(p.location || '')}">${escapeHtml(p.name)} (Stock: ${p.stock})</option>`)
                     .join('');
                 return `<optgroup label="${escapeHtml(cat)}">${opts}</optgroup>`;
             }).join('');
@@ -1011,6 +1130,7 @@ function loadLineProducts() {
 
 function populateGridSelect(locCode, preselectGrid = '') {
     const gridSel = document.getElementById('lineGrid');
+    if (!gridSel) return;
     const locObj = locationsData.find(l => l.location_code === locCode);
     const grids = locObj ? (locObj.grids || []) : [];
     if (!locCode) {
@@ -1040,7 +1160,7 @@ function loadLocations() {
                 return;
             }
             sel.innerHTML = '<option value="">Select storage location</option>' +
-                locationsData.map(l => `<option value="${escapeAttr(l.location_code)}">${escapeHtml(l.location_code)} - ${escapeHtml(l.row_name || '')}</option>`).join('');
+                locationsData.map(l => `<option value="${escapeAttr(l.location_code)}">${escapeHtml(l.location_code)}</option>`).join('');
         });
 }
 
@@ -1055,6 +1175,20 @@ function resetProductSelection() {
     document.getElementById('lineWeightPerPiece').value = '';
     document.getElementById('lineRate').value = '';
     document.getElementById('lineLocation').value = '';
+    const lenWrap = document.getElementById('lengthFieldWrapper');
+    const lenSel = document.getElementById('lineLength');
+    const lenCustom = document.getElementById('lineLengthCustom');
+    const wtWrap = document.getElementById('weightFieldWrapper');
+    const bmWrap = document.getElementById('bundleMeterWrapper');
+    const bmInp = document.getElementById('lineBundleMeters');
+    const qtyLbl = document.getElementById('lineQuantityLabel');
+    if (lenWrap) lenWrap.style.display = 'none';
+    if (lenSel) lenSel.value = '';
+    if (lenCustom) { lenCustom.value = ''; lenCustom.style.display = 'none'; }
+    if (wtWrap) wtWrap.style.display = '';
+    if (bmWrap) bmWrap.style.display = 'none';
+    if (bmInp) bmInp.value = '';
+    if (qtyLbl) qtyLbl.innerHTML = 'Quantity Received <span class="required">*</span>';
     populateGridSelect('');
 }
 
@@ -1067,41 +1201,62 @@ function addLineItem() {
     const weightPerPiece = parseFloat(document.getElementById('lineWeightPerPiece').value) || 0;
     const rate = parseFloat(document.getElementById('lineRate').value) || 0;
     const locSel = document.getElementById('lineLocation');
-    const gridSel = document.getElementById('lineGrid');
     const notes = document.getElementById('lineNotes').value.trim();
 
     if (!prod) { alert('Please select a product.'); return; }
     if (qty <= 0) { alert('Please enter a valid quantity.'); return; }
     if (!locSel.value) { alert('Please select a storage location.'); return; }
-    if (!gridSel.value) { alert('Please select a storage grid.'); return; }
 
     const catName = catSel.value || 'General';
     const subName = subSel.value || '';
     const locCode = locSel.value;
-    const gridCode = gridSel.value;
+    const gridCode = '';
 
-    const totalWeight = weightPerPiece > 0 ? (qty * weightPerPiece) : 0;
+    const isBundleOrMeter = (prod.mode === 'per_meter' || prod.mode === 'per_bundle');
+    const isPerFoot = (prod.mode === 'per_foot');
+    let bundleMeters = 0;
+    if (isBundleOrMeter) {
+        bundleMeters = parseFloat(document.getElementById('lineBundleMeters')?.value || '0') || 0;
+        if (bundleMeters <= 0) {
+            alert('Please enter valid Meters per Bundle (e.g. 10 or 15).');
+            document.getElementById('lineBundleMeters')?.focus();
+            return;
+        }
+    }
+
+    const totalWeight = (!isBundleOrMeter && !isPerFoot && weightPerPiece > 0) ? (qty * weightPerPiece) : 0;
     const isWeightBased = (prod.mode === 'per_kg' || prod.mode === 'weight_x_cost' || prod.mode === 'Weight x Cost');
-    const sizeFtMatch = String((prod.size || '') + ' ' + (prod.name || '')).match(/(\d+(?:\.\d+)?)\s*ft/i);
-    const sizeFt = sizeFtMatch ? parseFloat(sizeFtMatch[1]) : 0;
-    const totalCost = (isWeightBased && totalWeight > 0)
-        ? (totalWeight * rate)
-        : ((prod.mode === 'per_foot' && sizeFt > 0) ? (qty * sizeFt * rate) : (qty * rate));
 
     let lengthLabel = '';
-    if (isLengthClassifiedCategory(catName)) {
+    const lenWrapEl = document.getElementById('lengthFieldWrapper');
+    if (isLengthClassifiedCategory(catName) || isPerFoot || (lenWrapEl && lenWrapEl.style.display !== 'none')) {
         const lenSelVal = (document.getElementById('lineLength')?.value || '').trim();
         if (lenSelVal === 'custom') {
             lengthLabel = (document.getElementById('lineLengthCustom')?.value || '').trim();
         } else {
             lengthLabel = lenSelVal;
         }
-        if (!lengthLabel) {
-            alert('Please select or enter the Length (ft) for Angle I beam flat & s/r bars.');
+        if ((isLengthClassifiedCategory(catName) || isPerFoot) && !lengthLabel) {
+            alert('Please select or enter the Length (ft).');
             document.getElementById('lineLength')?.focus();
             return;
         }
     }
+
+    const sizeFtMatch = String((lengthLabel || '') + ' ' + (prod.size || '') + ' ' + (prod.name || '')).match(/(\d+(?:\.\d+)?)\s*ft/i);
+    const sizeFt = sizeFtMatch ? parseFloat(sizeFtMatch[1]) : 0;
+    const bundleRate = (prod.mode === 'per_bundle')
+        ? (parseFloat(prod.bundle_rate || prod.rate || 0) || 0)
+        : (parseFloat(prod.bundle_rate || 0) || 0);
+    const totalCost = (isWeightBased && totalWeight > 0)
+        ? (totalWeight * rate)
+        : (isPerFoot && sizeFt > 0)
+            ? (qty * sizeFt * rate)
+            : (prod.mode === 'per_bundle')
+                ? (qty * bundleRate)
+                : (isBundleOrMeter && prod.mode === 'per_meter' && bundleMeters > 0)
+                    ? (bundleRate > 0 ? qty * bundleRate : qty * bundleMeters * rate)
+                    : (qty * rate);
 
     purchaseItems.push({
         product_id: prod.id,
@@ -1110,8 +1265,10 @@ function addLineItem() {
         subcategory_name: subName,
         mode: prod.mode || '',
         length_label: lengthLabel,
+        bundle_meters: bundleMeters,
+        bundle_rate: bundleRate,
         quantity: qty,
-        weight_per_piece: weightPerPiece,
+        weight_per_piece: (!isBundleOrMeter && !isPerFoot) ? weightPerPiece : 0,
         weight: totalWeight,
         rate: rate,
         cost: totalCost,
@@ -1174,9 +1331,9 @@ function renderItemsTable() {
                 <td><strong>${escapeHtml(item.product_name)}</strong>${item.length_label ? ` <span class="badge bg-info text-dark" style="font-size:11px;">${escapeHtml(item.length_label)}</span>` : ''}</td>
                 <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
                 <td><strong>${item.quantity}</strong></td>
-                <td>${item.weight_per_piece ? item.weight_per_piece.toFixed(2) + ' kg' : '-'}</td>
-                <td>${item.weight ? item.weight.toFixed(2) + ' kg' : '-'}</td>
-                <td><span class="badge bg-light text-dark">${escapeHtml(item.location)}${item.grid ? ' &middot; ' + escapeHtml(item.grid) : ''}</span></td>
+                <td>${item.bundle_meters > 0 ? `${item.bundle_meters} m/bdl` : (item.weight_per_piece ? item.weight_per_piece.toFixed(2) + ' kg' : '-')}</td>
+                <td>${item.bundle_meters > 0 ? `${(item.quantity * item.bundle_meters).toFixed(1)} m total` : (item.weight ? item.weight.toFixed(2) + ' kg' : '-')}</td>
+                <td><span class="badge bg-light text-dark">${escapeHtml(item.location)}</span></td>
                 <td>${item.notes ? escapeHtml(item.notes) : '<span class="text-muted">-</span>'}</td>
                 <td><button type="button" class="btn-remove-line" onclick="removeLineItem(${idx})">✕</button></td>
             </tr>
@@ -1259,9 +1416,9 @@ function renderSummaryItems() {
                     <td><strong>${escapeHtml(item.product_name)}</strong>${item.length_label ? ` <span class="badge bg-info text-dark" style="font-size:11px;">${escapeHtml(item.length_label)}</span>` : ''}</td>
                     <td>${escapeHtml(item.category_name)}${item.subcategory_name ? ' / ' + escapeHtml(item.subcategory_name) : ''}</td>
                     <td>${item.quantity}</td>
-                    <td>${item.weight_per_piece ? item.weight_per_piece.toFixed(2) + ' kg' : '-'}</td>
-                    <td>${item.weight ? item.weight.toFixed(2) + ' kg' : '-'}</td>
-                    <td>${escapeHtml(item.location)}${item.grid ? ' &middot; ' + escapeHtml(item.grid) : ''}</td>
+                    <td>${item.bundle_meters > 0 ? `${item.bundle_meters} m/bdl` : (item.weight_per_piece ? item.weight_per_piece.toFixed(2) + ' kg' : '-')}</td>
+                    <td>${item.bundle_meters > 0 ? `${(item.quantity * item.bundle_meters).toFixed(1)} m total` : (item.weight ? item.weight.toFixed(2) + ' kg' : '-')}</td>
+                    <td>${escapeHtml(item.location)}</td>
                     <td>${item.notes ? escapeHtml(item.notes) : '-'}</td>
                 </tr>
             `).join('')
@@ -1311,6 +1468,9 @@ function savePurchaseEntry(approvalMode = 'direct') {
         formData.append('cost[]', item.cost);
         formData.append('location[]', item.location);
         formData.append('grid[]', item.grid || '');
+        formData.append('length_label[]', item.length_label || '');
+        formData.append('bundle_meters[]', item.bundle_meters || 0);
+        formData.append('bundle_rate[]', item.bundle_rate || 0);
         formData.append('notes[]', item.notes || '');
     });
 
@@ -1324,6 +1484,7 @@ function savePurchaseEntry(approvalMode = 'direct') {
     .then(r => r.json())
     .then(res => {
         if (res.status === 'success') {
+            if (typeof window.clearDraftGuard === 'function') window.clearDraftGuard();
             const isPending = (res.approval_status === 'pending_approval');
             const iconEl = document.getElementById('finalStatusIcon');
             const titleEl = document.getElementById('finalStatusTitle');
@@ -1394,5 +1555,24 @@ function resetForm() {
 </script>
 
 <?php include __DIR__ . '/../partials/footer_scripts.php'; ?>
+<script src="<?= $assets_path ?? '../../../public/assets/' ?>js/draft_guard.js"></script>
+<script>
+$(function() {
+    localStorage.removeItem('omsai_draft_purchase');
+    initDraftGuard({
+        formSelector: '#purchaseForm',
+        draftKey: 'omsai_draft_purchase',
+        allowDraft: false,
+        getExtraData: function() { return typeof purchaseItems !== 'undefined' ? purchaseItems : []; },
+        setExtraData: function(items) {
+            if (Array.isArray(items) && typeof purchaseItems !== 'undefined') {
+                purchaseItems = items;
+                if (typeof renderItemsTable === 'function') renderItemsTable();
+                if (typeof updateAutoInvoiceTotal === 'function') updateAutoInvoiceTotal();
+            }
+        }
+    });
+});
+</script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/erp_enhancements_helper.php';
 
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
@@ -47,6 +48,8 @@ $rates            = $_POST['rate'] ?? [];
 $costs            = $_POST['cost'] ?? [];
 $locationsIn      = $_POST['location'] ?? [];
 $gridsIn          = $_POST['grid'] ?? [];
+$lengthLabelsIn   = $_POST['length_label'] ?? [];
+$bundleMetersIn   = $_POST['bundle_meters'] ?? [];
 $notesArr         = $_POST['notes'] ?? [];
 
 if (!is_array($productIds) || empty($productIds)) {
@@ -82,13 +85,31 @@ foreach ($productIds as $i => $rawProductId) {
     }
     $prod = $prodRes->fetch_assoc();
 
+    $rawLen = trim((string)($lengthLabelsIn[$i] ?? ''));
+    if ($rawLen !== '' && preg_match('/^(\d+(?:\.\d+)?)\s*(?:ft|feet)?$/i', $rawLen, $lm)) {
+        $rawLen = $lm[1] . ' ft';
+    }
+    $bundleMeters = (float)($bundleMetersIn[$i] ?? 0);
+    $bundleRate   = (float)($_POST['bundle_rate'][$i] ?? 0);
+
     $calcMode = $prod['calculation_mode'] ?? 'per_piece';
+    if ($calcMode === 'per_bundle' && $bundleRate <= 0 && $rate > 0) {
+        $bundleRate = $rate;
+    }
     $isWeightBased = in_array($calcMode, ['per_kg', 'weight_x_cost', 'Weight x Cost'], true);
 
     // Calculate total cost or rate if one was omitted
     if ($totalCost <= 0 && $rate > 0) {
         if ($isWeightBased && $weightPerPiece > 0) {
             $totalCost = round($quantity * $weightPerPiece * $rate, 2);
+        } elseif ($calcMode === 'per_foot' && preg_match('/(\d+(?:\.\d+)?)\s*ft/i', $rawLen, $fm)) {
+            $totalCost = round($quantity * (float)$fm[1] * $rate, 2);
+        } elseif ($calcMode === 'per_bundle') {
+            $totalCost = round($quantity * ($bundleRate > 0 ? $bundleRate : $rate), 2);
+        } elseif ($calcMode === 'per_meter') {
+            $totalCost = $bundleRate > 0
+                ? round($quantity * $bundleRate, 2)
+                : ($bundleMeters > 0 ? round($quantity * $bundleMeters * $rate, 2) : round($quantity * $rate, 2));
         } else {
             $totalCost = round($quantity * $rate, 2);
         }
@@ -120,6 +141,9 @@ foreach ($productIds as $i => $rawProductId) {
         'cost'             => $totalCost,
         'location'         => $storageLocation,
         'grid'             => $storageGrid,
+        'length_label'     => $rawLen,
+        'bundle_meters'    => $bundleMeters,
+        'bundle_rate'      => $bundleRate,
         'notes'            => $notes,
     ];
 }
@@ -159,8 +183,10 @@ try {
         $storageLocation = $item['location'];
         $storageGrid     = $item['grid'] ?? '';
         $lengthLabel     = trim((string)($item['length_label'] ?? ''));
+        $bundleMeters    = (float)($item['bundle_meters'] ?? 0);
+        $bundleRate      = (float)($item['bundle_rate'] ?? 0);
         $notes           = $item['notes'];
-        $infoPayload     = json_encode(['storage_location' => $storageLocation, 'storage_grid' => $storageGrid, 'length_label' => $lengthLabel, 'notes' => $notes]);
+        $infoPayload     = json_encode(['storage_location' => $storageLocation, 'storage_grid' => $storageGrid, 'length_label' => $lengthLabel, 'bundle_meters' => $bundleMeters, 'bundle_rate' => $bundleRate, 'notes' => $notes]);
 
         $sql_item = "INSERT INTO purchase_items
             (invoice_id, purchase_invoice_id, product_id, mode, quantity, weight, rate, amount, total, additional_info)
@@ -179,7 +205,7 @@ try {
             $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) VALUES ($productId, 'IN', $quantity, '" . $conn->real_escape_string($remarks) . "')");
 
             // Unified Pricing Rule: this shipment's rate becomes the new rate for all stock of this product
-            $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, location_code = '$storageLocation' WHERE product_id = $productId");
+            $conn->query("UPDATE products SET quantity = quantity + $quantity, rate = $rate, bundle_rate = $bundleRate, location_code = '$storageLocation' WHERE product_id = $productId");
 
             if ($lengthLabel !== '') {
                 $perPcWt = ($weight > 0 && $quantity > 0) ? round($weight / $quantity, 3) : 0;
@@ -200,6 +226,7 @@ try {
     }
 
     $conn->commit();
+    logActivity($conn, 'Purchase Entry', "Submitted purchase #$invoiceNumber ($supplierName)", "Status: $approvalStatus", count($items) . " item(s), Qty: $totalQuantity, Total: ₹" . number_format((float)$grandTotal, 2));
 
     echo json_encode([
         'status' => 'success',

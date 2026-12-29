@@ -3,34 +3,36 @@ if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/rbac_helper.php';
+require_once __DIR__ . '/../../config/erp_enhancements_helper.php';
 
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo "Unauthorized access.";
-    exit;
-}
-
-if ($_SESSION['user']['role'] !== 'admin') {
-    echo "Unauthorized access.";
-    exit;
-}
+requireRoles(['admin']);
 
 $success = $error = "";
 
 // Handle form submission
 if (isset($_POST['submit'])) {
     $name = trim($_POST['name'] ?? '');
-    $email = trim($_POST['email'] ?? '');
+    $requestedCode = strtoupper(trim(preg_replace('/[^a-z0-9]/i', '', $_POST['user_code'] ?? '')));
     $password = $_POST['password'] ?? '';
+    $confirmPassword = $_POST['confirm_password'] ?? '';
     $role = trim($_POST['role'] ?? '');
+    $status = (string)($_POST['status'] ?? '1') === '0' ? 'inactive' : 'active';
 
-    if ($name === '' || $email === '' || $password === '' || $role === '') {
-        $error = "Name, Email, Password and Role are all required.";
+    if ($name === '' || $password === '' || $role === '') {
+        $error = "Full Name, Password and Role are required.";
+    } elseif ($password !== $confirmPassword) {
+        $error = "Password and Confirm Password do not match.";
+    } elseif (strlen($password) < 4) {
+        $error = "Password must be at least 4 characters.";
     } else {
-        $nameCode = strtolower(preg_replace('/[^a-z0-9]/i', '', $name));
-        $baseCode = substr($nameCode, 0, 3) ?: 'usr';
-        $userCode = $baseCode;
-        $suffix = 2;
-        $codeCheck = $conn->prepare("SELECT id FROM users WHERE user_code = ?");
+        // Server-side unique User Code check / auto-generation (e.g., RAH001)
+        $clean = strtoupper(preg_replace('/[^a-z]/i', '', $name));
+        $prefix = str_pad(substr($clean, 0, 3), 3, 'U');
+        $userCode = $requestedCode !== '' ? $requestedCode : ($prefix . '001');
+
+        $codeCheck = $conn->prepare("SELECT id FROM users WHERE LOWER(user_code) = LOWER(?) LIMIT 1");
+        $seq = 1;
         while (true) {
             $codeCheck->bind_param("s", $userCode);
             $codeCheck->execute();
@@ -38,19 +40,19 @@ if (isset($_POST['submit'])) {
             if (!$codeResult || $codeResult->num_rows === 0) {
                 break;
             }
-            $userCode = $baseCode . $suffix;
-            $suffix++;
+            $userCode = $prefix . sprintf('%03d', $seq);
+            $seq++;
         }
 
-        $status = 1;
         $created_at = date('Y-m-d H:i:s');
-        $hashedPassword = md5($password);
+        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-        $stmt = $conn->prepare("INSERT INTO users (name, user_code, email, password, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
-        $stmt->bind_param("sssssis", $name, $userCode, $email, $hashedPassword, $role, $status, $created_at);
+        $stmt = $conn->prepare("INSERT INTO users (name, user_code, email, password, role, status, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?)");
+        $stmt->bind_param("ssssss", $name, $userCode, $hashedPassword, $role, $status, $created_at);
 
         if ($stmt->execute()) {
-            header("Location: userlists.php");
+            logActivity($conn, 'Users', "Created user $name ($userCode) with role $role", '', "Code: $userCode | Role: $role | Status: $status");
+            header("Location: userlists.php?created=" . urlencode($userCode));
             exit;
         } else {
             $error = "Error adding user: " . $stmt->error;
@@ -99,7 +101,6 @@ if (isset($_POST['submit'])) {
             <div class="page-header">
                 <div class="page-title">
                     <h4>User Management</h4>
-                    <h6>Add User</h6>
                 </div>
             </div>
 
@@ -121,24 +122,27 @@ if (isset($_POST['submit'])) {
                             <div class="row">
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label>Name <span class="user-required">*</span></label>
-                                        <input type="text" name="name" class="form-control" placeholder="Enter user's name" required>
+                                        <label>Full Name <span class="user-required">*</span></label>
+                                        <input type="text" name="name" id="fullNameInput" class="form-control" placeholder="e.g., Rahul Sharma" required>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label>Email <span class="user-required">*</span></label>
-                                        <input type="email" name="email" class="form-control" placeholder="Enter email address" required>
+                                        <label>User Code (Auto-Generated) <span class="user-required">*</span></label>
+                                        <div class="input-group">
+                                            <input type="text" name="user_code" id="userCodeInput" class="form-control fw-bold text-primary" placeholder="e.g., RAH001" readonly required>
+                                            <button type="button" class="btn btn-outline-primary" id="regenCodeBtn" title="Regenerate User Code">
+                                                <i class="fas fa-sync-alt"></i> Regenerate
+                                            </button>
+                                        </div>
+                                        <small class="user-form-help">Staff will use this User Code + Password to sign in.</small>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
                         <?php
-                        // Canonical roles the sidebar knows how to render. Any other
-                        // role already present in the DB (legacy data) is appended
-                        // too, so nothing already in use silently disappears.
-                        $roles = ['admin' => 'Admin', 'sales' => 'Sales', 'inventory_manager' => 'Inventory Manager'];
+                        $roles = ['admin' => 'Admin', 'manager' => 'Manager', 'sales' => 'Sales', 'inventory_manager' => 'Inventory Manager'];
                         $result = $conn->query("SELECT DISTINCT role FROM users WHERE role IS NOT NULL AND role != '' ORDER BY role ASC");
                         if ($result) {
                             while ($row = $result->fetch_assoc()) {
@@ -151,23 +155,37 @@ if (isset($_POST['submit'])) {
                         ?>
                         <div class="user-form-section">
                             <h6>Access Details</h6>
-                            <div class="row">
+                            <div class="row g-3">
                                 <div class="col-md-6">
                                     <div class="form-group">
                                         <label>Password <span class="user-required">*</span></label>
-                                        <input type="password" name="password" class="form-control" placeholder="Enter password" required>
+                                        <input type="password" name="password" id="passwordInput" class="form-control" placeholder="Enter password" required>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label>Confirm Password <span class="user-required">*</span></label>
+                                        <input type="password" name="confirm_password" id="confirmPasswordInput" class="form-control" placeholder="Re-enter password" required>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group">
                                         <label>Role <span class="user-required">*</span></label>
                                         <select name="role" class="form-control select2" required>
-                                            <option value="">-- Select or enter role --</option>
+                                            <option value="">-- Select role --</option>
                                             <?php foreach ($roles as $value => $label): ?>
                                                 <option value="<?= htmlspecialchars($value) ?>"><?= htmlspecialchars($label) ?></option>
                                             <?php endforeach; ?>
                                         </select>
-                                        <small class="user-form-help">Select a listed role or type a new one.</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label>Account Status <span class="user-required">*</span></label>
+                                        <select name="status" class="form-control" required>
+                                            <option value="1" selected>Active</option>
+                                            <option value="0">Inactive (Disabled)</option>
+                                        </select>
                                     </div>
                                 </div>
                             </div>
@@ -189,28 +207,44 @@ if (isset($_POST['submit'])) {
 
 <script>
 $(document).ready(function() {
-    $('.select2').select2({
-        tags: true,
-        placeholder: "Select or add role",
-        allowClear: true,
-        createTag: function(params) {
-            return {
-                id: params.term,
-                text: params.term,
-                newOption: true
-            };
-        },
-        insertTag: function (data, tag) {
-            // Insert new tag at the end of the list
-            data.push(tag);
+    let codeOffset = 0;
+    function fetchUserCode(offsetVal) {
+        const name = $('#fullNameInput').val().trim();
+        if (!name) {
+            $('#userCodeInput').val('');
+            return;
         }
+        $.getJSON('/api/generate_user_code.php', { name: name, offset: offsetVal }, function(res) {
+            if (res && res.success) {
+                $('#userCodeInput').val(res.user_code);
+            }
+        });
+    }
+
+    $('#fullNameInput').on('input blur', function() {
+        codeOffset = 0;
+        fetchUserCode(0);
     });
 
-    // Ensure role is set before form submit
+    $('#regenCodeBtn').on('click', function() {
+        codeOffset++;
+        fetchUserCode(codeOffset);
+    });
+
+    $('.select2').select2({
+        placeholder: "Select role",
+        allowClear: true
+    });
+
+    // Ensure role & password match before submit
     $('form').submit(function() {
         const selectedRole = $('select[name="role"]').val();
         if (!selectedRole || selectedRole.trim() === "") {
-            alert("Please select or enter a role.");
+            alert("Please select a role.");
+            return false;
+        }
+        if ($('#passwordInput').val() !== $('#confirmPasswordInput').val()) {
+            alert("Password and Confirm Password do not match.");
             return false;
         }
     });

@@ -1,5 +1,6 @@
 <?php
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/length_stock_helper.php';
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
@@ -38,9 +39,50 @@ $sql = "SELECT
 
 $res = $conn->query($sql);
 $invoices = [];
+$qfCounts = [
+    'all' => 0,
+    'unpaid_pending' => 0,
+    'unpaid_delivered' => 0,
+    'paid_pending' => 0,
+    'paid_delivered' => 0,
+    'partial' => 0,
+];
+$methodStats = [
+    'all'   => ['count' => 0, 'paid_total' => 0.0, 'billed_total' => 0.0],
+    'cash'  => ['count' => 0, 'paid_total' => 0.0, 'billed_total' => 0.0],
+    'upi'   => ['count' => 0, 'paid_total' => 0.0, 'billed_total' => 0.0],
+    'other' => ['count' => 0, 'paid_total' => 0.0, 'billed_total' => 0.0],
+];
 if ($res) {
     while ($row = $res->fetch_assoc()) {
+        $pm = strtolower(trim((string)($row['payment_method'] ?? 'cash')));
+        $pmCat = ($pm === 'cash') ? 'cash' : (($pm === 'upi') ? 'upi' : 'other');
+        $row['_method_cat'] = $pmCat;
         $invoices[] = $row;
+
+        $qfCounts['all']++;
+        $pSt = strtolower(trim((string)($row['payment_status'] ?? 'unpaid')));
+        $dSt = strtolower(trim((string)($row['delivery_status'] ?? 'pending')));
+        $amt = (float)($row['grand_total'] ?? 0);
+
+        $methodStats['all']['count']++;
+        $methodStats['all']['billed_total'] += $amt;
+        $methodStats[$pmCat]['count']++;
+        $methodStats[$pmCat]['billed_total'] += $amt;
+        if ($pSt === 'paid') {
+            $methodStats['all']['paid_total'] += $amt;
+            $methodStats[$pmCat]['paid_total'] += $amt;
+        }
+
+        if ($pSt === 'partial') {
+            $qfCounts['partial']++;
+        } elseif ($pSt === 'paid') {
+            if ($dSt === 'delivered') $qfCounts['paid_delivered']++;
+            else $qfCounts['paid_pending']++;
+        } else {
+            if ($dSt === 'delivered') $qfCounts['unpaid_delivered']++;
+            else $qfCounts['unpaid_pending']++;
+        }
     }
 }
 ?>
@@ -342,6 +384,46 @@ if ($res) {
       </div>
     </div>
 
+    <!-- Payment Mode Collection Cards (Cash / UPI / Other Payments) -->
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-md-3">
+        <div class="card h-100 method-filter-card active" data-method-filter="all" style="cursor:pointer; border-radius:12px; border:2px solid #1E5AA8; background:#eff6ff;">
+          <div class="card-body p-3">
+            <div class="text-muted fw-bold text-uppercase" style="font-size:11px;">All Payment Modes</div>
+            <div class="fw-bold text-dark mt-1" style="font-size:19px;">&#8377;<?= number_format($methodStats['all']['paid_total'], 2) ?></div>
+            <div class="small text-muted"><?= $methodStats['all']['count'] ?> invoice(s) &bull; Paid Collection</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card h-100 method-filter-card" data-method-filter="cash" style="cursor:pointer; border-radius:12px; border:1px solid #e2e8f0;">
+          <div class="card-body p-3">
+            <div class="text-success fw-bold text-uppercase" style="font-size:11px;">&#128181; Cash Collection</div>
+            <div class="fw-bold text-success mt-1" style="font-size:19px;">&#8377;<?= number_format($methodStats['cash']['paid_total'], 2) ?></div>
+            <div class="small text-muted"><?= $methodStats['cash']['count'] ?> cash invoice(s) (Billed: &#8377;<?= number_format($methodStats['cash']['billed_total'], 0) ?>)</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card h-100 method-filter-card" data-method-filter="upi" style="cursor:pointer; border-radius:12px; border:1px solid #e2e8f0;">
+          <div class="card-body p-3">
+            <div class="text-primary fw-bold text-uppercase" style="font-size:11px;">&#128241; UPI Collection</div>
+            <div class="fw-bold text-primary mt-1" style="font-size:19px;">&#8377;<?= number_format($methodStats['upi']['paid_total'], 2) ?></div>
+            <div class="small text-muted"><?= $methodStats['upi']['count'] ?> UPI invoice(s) (Billed: &#8377;<?= number_format($methodStats['upi']['billed_total'], 0) ?>)</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card h-100 method-filter-card" data-method-filter="other" style="cursor:pointer; border-radius:12px; border:1px solid #e2e8f0;">
+          <div class="card-body p-3">
+            <div class="text-warning fw-bold text-uppercase" style="font-size:11px;">&#127974; Other Payments</div>
+            <div class="fw-bold text-dark mt-1" style="font-size:19px;">&#8377;<?= number_format($methodStats['other']['paid_total'], 2) ?></div>
+            <div class="small text-muted"><?= $methodStats['other']['count'] ?> other invoice(s) (Bank/Cheque/Credit)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Search & Filter Controls -->
     <div class="card mb-4" style="border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(0,0,0,0.02);">
       <div class="card-body p-3">
@@ -349,13 +431,17 @@ if ($res) {
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
           <div class="d-flex flex-wrap align-items-center gap-2">
             <span class="text-muted fw-bold text-uppercase" style="font-size: 11px; letter-spacing: 0.5px;">Quick Filter:</span>
-            <button type="button" class="quick-filter-btn active" data-qfilter="all">All (<?= count($invoices) ?>)</button>
-            <button type="button" class="quick-filter-btn" data-qfilter="unpaid"><i class="fas fa-hourglass-half text-warning me-1"></i> Unpaid</button>
-            <button type="button" class="quick-filter-btn" data-qfilter="paid"><i class="fas fa-check-circle text-success me-1"></i> Paid</button>
-            <button type="button" class="quick-filter-btn" data-qfilter="delivered"><i class="fas fa-truck-check text-success me-1"></i> Delivered</button>
-            <button type="button" class="quick-filter-btn" data-qfilter="pending"><i class="fas fa-box text-secondary me-1"></i> Pending Delivery</button>
+            <button type="button" class="quick-filter-btn active" data-qfilter="all">All Invoices (<?= $qfCounts['all'] ?>)</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="unpaid_pending"><i class="fas fa-hourglass-half text-danger me-1"></i> Unpaid &amp; Not Delivered (<?= $qfCounts['unpaid_pending'] ?>)</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="unpaid_delivered"><i class="fas fa-truck text-warning me-1"></i> Unpaid &amp; Delivered (<?= $qfCounts['unpaid_delivered'] ?>)</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="paid_pending"><i class="fas fa-box text-info me-1"></i> Paid &amp; Not Delivered (<?= $qfCounts['paid_pending'] ?>)</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="paid_delivered"><i class="fas fa-check-circle text-success me-1"></i> Paid &amp; Delivered (<?= $qfCounts['paid_delivered'] ?>)</button>
+            <button type="button" class="quick-filter-btn" data-qfilter="partial"><i class="fas fa-adjust text-primary me-1"></i> Partial Payment (<?= $qfCounts['partial'] ?>)</button>
           </div>
-          <div class="text-end">
+          <div class="text-end d-flex align-items-center gap-2">
+            <span class="badge bg-light text-dark border px-2 py-2" id="filteredTotalBadge" style="font-size:12px;">
+              Filtered Total: <strong>&#8377;<?= number_format($methodStats['all']['billed_total'], 2) ?></strong>
+            </span>
             <div class="btn-group" role="group">
               <button type="button" class="view-switcher-btn active" id="btnCardsView" title="Card Grid View">
                 <i class="fas fa-th-large"></i> Cards
@@ -391,7 +477,6 @@ if ($res) {
               <option value="all">🚚 All Deliveries</option>
               <option value="delivered">✓ Delivered</option>
               <option value="pending">⏳ Pending</option>
-              <option value="dispatched">🚛 Dispatched</option>
             </select>
           </div>
           <div class="col-lg-2 col-sm-4 col-12">
@@ -435,9 +520,10 @@ if ($res) {
         $createdByName = htmlspecialchars($inv['created_by_name'] ?? '');
         $isConverted = !empty($inv['quotation_id']);
 
-        $searchData = strtolower($invCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $paymentStatus . ' ' . $deliveryStatus . ($deliveredUnpaid ? ' delivered but unpaid' : '') . ' ' . $createdByName . ($isConverted ? ' converted' : ' direct'));
+        $methodCat = $inv['_method_cat'] ?? 'other';
+        $searchData = strtolower($invCode . ' ' . $clientName . ' ' . $company . ' ' . $phone . ' ' . $contactPerson . ' ' . $paymentStatus . ' ' . $deliveryStatus . ' ' . $methodCat . ($deliveredUnpaid ? ' delivered but unpaid' : '') . ' ' . $createdByName . ($isConverted ? ' converted' : ' direct'));
       ?>
-      <div class="inv-card <?= $paymentStatus ?>" data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
+      <div class="inv-card <?= $paymentStatus ?>" data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>" data-method-cat="<?= htmlspecialchars($methodCat) ?>" data-amount="<?= (float)$grandTotal ?>">
         <div>
           <!-- Header -->
           <div class="inv-card-header">
@@ -509,8 +595,21 @@ if ($res) {
           <a href="invoice_view.php?id=<?= $invId ?>" class="btn-view-full">
             <i class="fas fa-eye me-1"></i> View Invoice
           </a>
+          <?php $waUrl = buildWhatsAppUrl($inv['phone'] ?? ''); ?>
+          <?php if ($waUrl !== ''): ?>
+            <a href="<?= htmlspecialchars($waUrl) ?>" target="_blank" class="icon-action-btn" title="Send WhatsApp Message" style="background: #dcfce7; border-color: #86efac;">
+              <i class="fab fa-whatsapp" style="font-size: 15px; color: #16a34a;"></i>
+            </a>
+          <?php else: ?>
+            <button type="button" onclick="alert('Customer phone number is missing!');" class="icon-action-btn" title="Send WhatsApp Message (Phone missing)" style="background: #f1f5f9;">
+              <i class="fab fa-whatsapp text-muted" style="font-size: 15px;"></i>
+            </button>
+          <?php endif; ?>
           <a href="invoice_edit.php?id=<?= $invId ?>" class="icon-action-btn" title="Edit Invoice">
             <i class="fas fa-pen text-warning" style="font-size: 13px;"></i>
+          </a>
+          <a href="invoice_return.php?id=<?= $invId ?>" class="icon-action-btn" title="Return Products">
+            <i class="fas fa-undo text-info" style="font-size: 13px;"></i>
           </a>
           <a href="invoice_print.php?id=<?= $invId ?>" target="_blank" class="icon-action-btn" title="Print Invoice / Tax Invoice">
             <i class="fas fa-print text-primary" style="font-size: 13px;"></i>
@@ -551,9 +650,10 @@ if ($res) {
               $deliveryStatus = strtolower($inv['delivery_status'] ?? 'pending');
               $deliveredUnpaid = $paymentStatus === 'unpaid' && $deliveryStatus === 'delivered';
               $isConverted = !empty($inv['quotation_id']);
-              $searchData = strtolower($invCode . ' ' . ($inv['client_name'] ?? '') . ' ' . ($inv['company'] ?? '') . ' ' . ($inv['phone'] ?? '') . ' ' . $paymentStatus . ' ' . $deliveryStatus . ($deliveredUnpaid ? ' delivered but unpaid' : '') . ($isConverted ? ' converted' : ' direct'));
+              $methodCat = $inv['_method_cat'] ?? 'other';
+              $searchData = strtolower($invCode . ' ' . ($inv['client_name'] ?? '') . ' ' . ($inv['company'] ?? '') . ' ' . ($inv['phone'] ?? '') . ' ' . $paymentStatus . ' ' . $deliveryStatus . ' ' . $methodCat . ($deliveredUnpaid ? ' delivered but unpaid' : '') . ($isConverted ? ' converted' : ' direct'));
             ?>
-            <tr data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>">
+            <tr data-search="<?= htmlspecialchars($searchData) ?>" data-payment="<?= $paymentStatus ?>" data-delivery="<?= $deliveryStatus ?>" data-converted="<?= $isConverted ? '1' : '0' ?>" data-method-cat="<?= htmlspecialchars($methodCat) ?>" data-amount="<?= (float)$inv['grand_total'] ?>">
               <td style="padding-left: 20px;">
                 <a href="invoice_view.php?id=<?= $invId ?>" class="inv-number-badge">
                   <i class="fas fa-file-invoice-dollar"></i> <?= $invCode ?>
@@ -587,6 +687,9 @@ if ($res) {
                   </a>
                   <a href="invoice_edit.php?id=<?= $invId ?>" class="icon-action-btn" title="Edit">
                     <i class="fas fa-pen text-warning"></i>
+                  </a>
+                  <a href="invoice_return.php?id=<?= $invId ?>" class="icon-action-btn" title="Return Products">
+                    <i class="fas fa-undo text-info"></i>
                   </a>
                   <a href="invoice_print.php?id=<?= $invId ?>" target="_blank" class="icon-action-btn" title="Print PDF">
                     <i class="fas fa-print text-primary"></i>
@@ -630,18 +733,23 @@ $(document).ready(function() {
         $('#tableContainer').removeClass('d-none');
     });
 
+    let activeMethodCat = 'all';
+
     // Client-side instant live search & multi-criteria filters
     function filterInvoices() {
         const query = $('#invSearchInput').val().toLowerCase().trim();
         const paymentFilter = $('#paymentFilter').val();
         const deliveryFilter = $('#deliveryFilter').val();
         const typeFilter = $('#typeFilter').val();
+        let visibleTotal = 0;
 
         $('.inv-card, #tableContainer tbody tr').each(function() {
             const searchData = $(this).data('search') || '';
             const payment = $(this).data('payment') || '';
             const delivery = $(this).data('delivery') || '';
             const isConverted = $(this).data('converted') == '1';
+            const methodCat = $(this).data('method-cat') || 'other';
+            const amt = parseFloat($(this).data('amount')) || 0;
 
             let matchesSearch = (query === '' || searchData.indexOf(query) !== -1);
             let matchesPayment = paymentFilter === 'all'
@@ -651,14 +759,25 @@ $(document).ready(function() {
             let matchesType = true;
             if (typeFilter === 'converted') matchesType = isConverted;
             else if (typeFilter === 'direct') matchesType = !isConverted;
+            let matchesMethod = (activeMethodCat === 'all' || methodCat === activeMethodCat);
 
-            if (matchesSearch && matchesPayment && matchesDelivery && matchesType) {
+            if (matchesSearch && matchesPayment && matchesDelivery && matchesType && matchesMethod) {
                 $(this).show();
+                if ($(this).hasClass('inv-card')) visibleTotal += amt;
             } else {
                 $(this).hide();
             }
         });
+
+        $('#filteredTotalBadge').html(`Filtered Total: <strong>&#8377;${visibleTotal.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong>`);
     }
+
+    $('.method-filter-card').on('click', function() {
+        $('.method-filter-card').removeClass('active').css({ border: '1px solid #e2e8f0', background: '#fff' });
+        $(this).addClass('active').css({ border: '2px solid #1E5AA8', background: '#eff6ff' });
+        activeMethodCat = $(this).data('method-filter') || 'all';
+        filterInvoices();
+    });
 
     $('#invSearchInput').on('input', filterInvoices);
     $('#paymentFilter, #deliveryFilter, #typeFilter').on('change', function() {
@@ -676,21 +795,25 @@ $(document).ready(function() {
             $('#paymentFilter').val('all');
             $('#deliveryFilter').val('all');
             $('#typeFilter').val('all');
-        } else if (qfilter === 'unpaid') {
+        } else if (qfilter === 'unpaid_pending') {
             $('#paymentFilter').val('unpaid');
-            $('#deliveryFilter').val('all');
-            $('#typeFilter').val('all');
-        } else if (qfilter === 'paid') {
-            $('#paymentFilter').val('paid');
-            $('#deliveryFilter').val('all');
-            $('#typeFilter').val('all');
-        } else if (qfilter === 'delivered') {
-            $('#deliveryFilter').val('delivered');
-            $('#paymentFilter').val('all');
-            $('#typeFilter').val('all');
-        } else if (qfilter === 'pending') {
             $('#deliveryFilter').val('pending');
-            $('#paymentFilter').val('all');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'unpaid_delivered') {
+            $('#paymentFilter').val('unpaid');
+            $('#deliveryFilter').val('delivered');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'paid_pending') {
+            $('#paymentFilter').val('paid');
+            $('#deliveryFilter').val('pending');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'paid_delivered') {
+            $('#paymentFilter').val('paid');
+            $('#deliveryFilter').val('delivered');
+            $('#typeFilter').val('all');
+        } else if (qfilter === 'partial') {
+            $('#paymentFilter').val('partial');
+            $('#deliveryFilter').val('all');
             $('#typeFilter').val('all');
         }
         filterInvoices();

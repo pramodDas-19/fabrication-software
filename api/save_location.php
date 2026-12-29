@@ -46,11 +46,10 @@ if ($action === 'add_grid') {
     exit;
 }
 
-// Create new main Location + auto-generate grids (default 9 grids: e.g. AG1..AG9)
+// Create new main Location (product-wise, no grids required)
 $code        = strtoupper(trim($conn->real_escape_string($_POST['location_code'] ?? '')));
 $row_name    = trim($conn->real_escape_string($_POST['row_name'] ?? ''));
-$capacity    = max(1, (int)($_POST['capacity'] ?? 500));
-$gridCount   = max(1, min(36, (int)($_POST['grid_count'] ?? 9)));
+$capacity    = max(0, (int)($_POST['capacity'] ?? 500));
 $description = trim($conn->real_escape_string($_POST['description'] ?? ''));
 $status      = trim($conn->real_escape_string($_POST['status'] ?? 'empty'));
 
@@ -59,24 +58,17 @@ if ($code === '' || $row_name === '') {
     exit;
 }
 
-$chk = $conn->query("SELECT id FROM warehouse_locations WHERE location_code = '$code'");
+$chk = $conn->query("SELECT id FROM warehouse_locations WHERE UPPER(location_code) = '$code'");
 if ($chk && $chk->num_rows > 0) {
     echo json_encode(['status' => 'error', 'message' => 'Location code already exists.']);
     exit;
 }
 
-$totalCap = $capacity * $gridCount;
 $sql = "INSERT INTO warehouse_locations (location_code, row_name, capacity, description, status) 
-        VALUES ('$code', '$row_name', $totalCap, '$description', '$status')";
+        VALUES ('$code', '$row_name', $capacity, '$description', '$status')";
 
 if ($conn->query($sql)) {
-    $prefix = $code . '-G';
-    for ($i = 1; $i <= $gridCount; $i++) {
-        $gCode = $conn->real_escape_string($prefix . $i);
-        $conn->query("INSERT INTO warehouse_grids (location_code, grid_code, capacity, used_units, status) 
-                      VALUES ('$code', '$gCode', $capacity, 0, 'empty')");
-    }
-    echo json_encode(['status' => 'success', 'message' => "Location $code added with $gridCount grids ({$prefix}1-{$prefix}{$gridCount})."]);
+    echo json_encode(['status' => 'success', 'message' => "Location $code created successfully."]);
 } else {
     echo json_encode(['status' => 'error', 'message' => $conn->error()]);
 }

@@ -24,7 +24,7 @@
                     
                     <!-- 1. Stock Overview KPI Cards -->
                     <div class="row g-3 mb-4">
-                        <div class="col-md-6 col-12">
+                        <div class="col-md-6 col-12" id="bmOpenYardCardCol">
                             <div style="background: #ffffff; border: 1px solid #bbf7d0; border-radius: 10px; padding: 16px; box-shadow: 0 2px 8px rgba(16,185,129,0.06); height: 100%;">
                                 <div class="d-flex align-items-center justify-content-between mb-2">
                                     <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #15803d; letter-spacing: 0.5px;">
@@ -43,7 +43,7 @@
                             </div>
                         </div>
 
-                        <div class="col-md-6 col-12">
+                        <div class="col-md-6 col-12" id="bmOpenYardCardCol">
                             <div style="background: #ffffff; border: 1px solid #fed7aa; border-radius: 10px; padding: 16px; box-shadow: 0 2px 8px rgba(249,115,22,0.06); height: 100%;">
                                 <div class="d-flex align-items-center justify-content-between mb-2">
                                     <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #c2410c; letter-spacing: 0.5px;">
@@ -66,7 +66,7 @@
                     </div>
 
                     <!-- 2. Existing Open Bundles Detail List -->
-                    <div class="card mb-4" style="border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+                    <div class="card mb-4" id="bmOpenListCard" style="border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
                         <div class="card-header bg-white py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
                             <strong style="font-size: 13px; color: #1e293b;"><i class="fas fa-list-ul me-1 text-primary"></i> Open Bundles List (Select Which Bundle to Cut)</strong>
                             <div class="d-flex align-items-center gap-2">
@@ -247,11 +247,12 @@ $(document).on('click', '.bundle-alloc-btn', function(e) {
 
             if (!matchPid) return;
 
-            // 1. If another row consumed open pieces, deduct/remove them from available list
+            // 1. If another row consumed open pieces, deduct/remove only that specific unit_key
             if (otherAlloc.used_pieces && otherAlloc.used_pieces.length > 0) {
                 otherAlloc.used_pieces.forEach(function(up) {
                     res.open_pieces = res.open_pieces.filter(function(op) {
-                        if (op.id == up.id) {
+                        const matchUnit = (up.unit_key && op.unit_key) ? (op.unit_key === up.unit_key) : (op.id == up.id);
+                        if (matchUnit) {
                             op.remaining_length = Math.max(0, op.remaining_length - up.meters_used);
                             res.total_open_meters = Math.max(0, res.total_open_meters - up.meters_used);
                             return op.remaining_length > 0.001;
@@ -338,6 +339,21 @@ $(document).on('click', '.bundle-alloc-btn', function(e) {
         let curQty = parseFloat(currentActiveRow.find('.qty').val()) || 0;
         $('#bmInputQty').val(curQty > 0 ? curQty : '');
 
+        if ((res.current_product.calculation_mode || '') === 'per_bundle') {
+            $('#bmModeBundles').prop('checked', true);
+            $('#bmModeMeters').prop('disabled', true).next('label').hide();
+            $('#bmOpenYardCardCol, #bmOpenListCard').hide();
+        } else {
+            $('#bmModeMeters').prop('disabled', false).next('label').show();
+            $('#bmOpenYardCardCol, #bmOpenListCard').show();
+            const curSellBy = currentActiveRow.find('.sell_by_select').val();
+            if (curSellBy === 'bundle') {
+                $('#bmModeBundles').prop('checked', true);
+            } else {
+                $('#bmModeMeters').prop('checked', true);
+            }
+        }
+
         recalcBundleAllocation();
     }).fail(function() {
         $('#bmLoading').hide();
@@ -417,8 +433,9 @@ function recalcBundleAllocation() {
     $('.bm-piece-check:checked').each(function() {
         const $cb = $(this);
         const id = $cb.data('id');
+        const unitKey = $cb.data('unit-key') || String(id);
         const m = parseFloat($cb.data('meters')) || 0;
-        usedOpenPieces.push({ id: id, remaining: m, rowEl: $cb.closest('tr') });
+        usedOpenPieces.push({ id: id, unit_key: unitKey, remaining: m, rowEl: $cb.closest('tr') });
     });
 
     let takenFromOpen = 0;
@@ -433,13 +450,13 @@ function recalcBundleAllocation() {
         if (p.remaining <= remainingNeeded) {
             takenFromOpen += p.remaining;
             remainingNeeded -= p.remaining;
-            pieceBreakdown.push({ id: p.id, meters_used: p.remaining, remaining_length: p.remaining });
+            pieceBreakdown.push({ id: p.id, unit_key: p.unit_key, meters_used: p.remaining, remaining_length: p.remaining });
             p.rowEl.find('.bm-cut-preview').html(`<span class="badge bg-success">Cut ${p.remaining.toFixed(1)}m → 0m left</span>`);
         } else {
             const usedNow = remainingNeeded;
             const leftNow = p.remaining - usedNow;
             takenFromOpen += usedNow;
-            pieceBreakdown.push({ id: p.id, meters_used: usedNow, remaining_length: p.remaining });
+            pieceBreakdown.push({ id: p.id, unit_key: p.unit_key, meters_used: usedNow, remaining_length: p.remaining });
             p.rowEl.find('.bm-cut-preview').html(`<span class="badge bg-primary">Cut ${usedNow.toFixed(1)}m → ${leftNow.toFixed(1)}m left</span>`);
             remainingNeeded = 0;
         }
@@ -548,6 +565,9 @@ $('#bmApplyBtn').click(function() {
         row.find('.qty').val(alloc.requested_bundles);
         row.find('.calc_mode').val('Per Bundle');
         row.data('mode', 'per_bundle');
+        if (row.find('.sell_by_select option[value="bundle"]').length > 0) {
+            row.find('.sell_by_select').val('bundle');
+        }
         row.find('.base_price').val(alloc.rate.toFixed(2));
         row.find('.final_price').val(alloc.rate.toFixed(2));
         row.find('.subtotal').val(alloc.subtotal.toFixed(2));
@@ -560,6 +580,9 @@ $('#bmApplyBtn').click(function() {
         row.find('.qty').val(alloc.requested_meters);
         row.find('.calc_mode').val('Per Meter');
         row.data('mode', 'per_meter');
+        if (row.find('.sell_by_select option[value="meter"]').length > 0) {
+            row.find('.sell_by_select').val('meter');
+        }
         row.find('.base_price').val(alloc.rate.toFixed(2));
         row.find('.final_price').val(alloc.rate.toFixed(2));
         row.find('.subtotal').val(alloc.subtotal.toFixed(2));

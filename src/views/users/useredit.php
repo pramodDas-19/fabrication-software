@@ -54,7 +54,7 @@ if (isset($_POST['submit'])) {
             $error = "Another user already uses this email.";
         } else {
             if ($password !== '') {
-                $hashedPassword = md5($password);
+                $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
                 $stmt = $conn->prepare("UPDATE users SET name = ?, email = ?, password = ?, role = ?, status = ? WHERE id = ?");
                 $stmt->bind_param("ssssii", $name, $email, $hashedPassword, $role, $status, $user_id);
             } else {

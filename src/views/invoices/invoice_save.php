@@ -3,6 +3,8 @@ if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
 include __DIR__ . '/../../config/db.php';
+include_once __DIR__ . '/../../config/cut_piece_helper.php';
+include_once __DIR__ . '/../../config/erp_enhancements_helper.php';
 
 if (!isset($_SESSION['user']) || !isset($_SESSION['user']['id'])) {
     echo "Unauthorized access.";
@@ -89,11 +91,6 @@ try {
         $length_label = trim((string)($_POST['length_label'][$i] ?? ''));
         $item_description = trim((string)($_POST['item_description'][$i] ?? ''));
         $fallbackAmount = $qty * $final_price;
-        if ((strtolower($mode) === 'weight_x_cost' || strtolower($mode) === 'weight x cost') && $weight > 0) {
-            $fallbackAmount = $qty * $final_price * $weight;
-        } elseif (strtolower($mode) === 'per_foot' && preg_match('/(\d+(?:\.\d+)?)\s*ft/i', $size . ' ' . ($prod['product_name'] ?? ''), $fm)) {
-            $fallbackAmount = $qty * $final_price * (float)$fm[1];
-        }
         $amount = (isset($_POST['subtotal'][$i]) && $_POST['subtotal'][$i] !== '' && floatval($_POST['subtotal'][$i]) > 0)
             ? floatval($_POST['subtotal'][$i])
             : $fallbackAmount;
@@ -102,6 +99,7 @@ try {
             'product_id'       => $product_id,
             'mode'             => $mode,
             'length_label'     => $length_label,
+            'sell_by'          => trim((string)($_POST['sell_by'][$i] ?? '')),
             'item_description' => $item_description,
             'qty'              => $qty,
             'weight'           => $weight,
@@ -204,47 +202,64 @@ try {
 
         // Process Smart Bundle Allocation or Standard Stock Deduction
         $allocData = !empty($it['allocation']) ? json_decode($it['allocation'], true) : null;
-        if ($allocData && !empty($allocData['applied'])) {
-            // 1. Consume selected open cut pieces
+        $isWholeBundleSale = (($it['sell_by'] ?? '') === 'bundle');
+        if (!$isWholeBundleSale && $allocData && !empty($allocData['applied'])) {
+            // 1. Consume selected open cut pieces (handle multi-qty rows without overwriting sibling units)
             if (!empty($allocData['used_pieces'])) {
                 foreach ($allocData['used_pieces'] as $up) {
                     $cpId = (int)$up['id'];
                     $mUsed = (float)$up['meters_used'];
                     $origRem = (float)$up['remaining_length'];
                     $newRem = $origRem - $mUsed;
-                    if ($newRem <= 0.001) {
-                        $conn->query("DELETE FROM cut_pieces WHERE id = $cpId");
+                    $cpRow = $conn->query("SELECT product_id, original_length, quantity, location_code, notes FROM cut_pieces WHERE id = $cpId LIMIT 1")->fetch_assoc();
+                    if ($cpRow && (int)$cpRow['quantity'] > 1) {
+                        $conn->query("UPDATE cut_pieces SET quantity = quantity - 1 WHERE id = $cpId");
+                        if ($newRem > 0.001) {
+                            $cpLoc = $conn->real_escape_string($cpRow['location_code'] ?? 'CUT-PIECE');
+                            $cpOrig = (float)$cpRow['original_length'];
+                            $cpNote = $conn->real_escape_string("Cut from Open Bundle #$cpId for $invoice_number");
+                            $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, location_code, notes) VALUES ($pid, $cpOrig, $newRem, 1, '$cpLoc', '$cpNote')");
+                        }
                     } else {
-                        $conn->query("UPDATE cut_pieces SET remaining_length = $newRem WHERE id = $cpId");
+                        if ($newRem <= 0.001) {
+                            $conn->query("DELETE FROM cut_pieces WHERE id = $cpId");
+                        } else {
+                            $conn->query("UPDATE cut_pieces SET remaining_length = $newRem WHERE id = $cpId");
+                        }
                     }
                     $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
                                   VALUES ($pid, 'CUT_PIECE_OUT', 1, 'Used $mUsed m from Open Bundle #$cpId for $invoice_number')");
                 }
             }
 
-            // 2. Deduct fresh bundles opened
+            // 2. Deduct fresh bundles opened (and from original product_locations)
             $freshBundles = (int)($allocData['fresh_bundles_opened'] ?? 0);
             $bundlePid = (int)($allocData['bundle_product_id'] ?? $pid);
             if ($freshBundles > 0) {
                 $conn->query("UPDATE products SET quantity = quantity - $freshBundles WHERE product_id = $bundlePid");
                 $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
                               VALUES ($bundlePid, 'OUT', $freshBundles, 'Opened $freshBundles fresh bundle(s) for meter cut in $invoice_number')");
+                $bLocRow = $conn->query("SELECT location_code FROM products WHERE product_id = $bundlePid LIMIT 1")->fetch_assoc();
+                if ($bLocRow && !empty($bLocRow['location_code'])) {
+                    $bLocEsc = $conn->real_escape_string($bLocRow['location_code']);
+                    $conn->query("UPDATE product_locations SET quantity = MAX(0, quantity - $freshBundles), updated_at = CURRENT_TIMESTAMP WHERE product_id = $bundlePid AND UPPER(location_code) = UPPER('$bLocEsc')");
+                }
             }
 
-            // 3. Add newly opened bundle remainder to open pieces
+            // 3. Automatically transfer leftover cut-piece to designated CUT-PIECE location
             $remInYard = (float)($allocData['new_remainder_meters'] ?? 0);
             if ($remInYard > 0.001) {
                 $stdL = (float)($allocData['std_length'] ?? 15.0);
-                $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, location_code, notes) 
-                              VALUES ($pid, $stdL, $remInYard, 1, 'Yard', 'Remaining from fresh bundle opened for $invoice_number')");
+                transferCutPieceToLocation($conn, $pid, $stdL, $remInYard, 1, "Remaining ($remInYard m) from fresh bundle opened for $invoice_number", 'CUT-PIECE');
                 $conn->query("INSERT INTO stock_logs (product_id, stock_type, quantity, remarks) 
-                              VALUES ($pid, 'CUT_PIECE_IN', 1, 'New open bundle ($remInYard m) left from $invoice_number')");
+                              VALUES ($pid, 'CUT_PIECE_IN', 1, 'Auto-transferred open bundle ($remInYard m) to CUT-PIECE location from $invoice_number')");
             }
         } else {
-            // Standard Deduction
-            $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $pid");
+            // Standard Deduction (per-length bucket or total product stock, allowing negative/backorder)
             if (!empty($it['length_label'])) {
                 deductProductLengthStock($conn, $pid, $it['length_label'], $qty);
+            } else {
+                $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $pid");
             }
             $lenNote = !empty($it['length_label']) ? " [{$it['length_label']}]" : '';
             $remarks = "Direct Invoice $invoice_number Generated" . $lenNote;
@@ -272,20 +287,20 @@ try {
                 }
             }
 
-            // Cut-Piece tracking
+            // Cut-Piece tracking (auto-transfer remainder to CUT-PIECE location)
             $modeLower = strtolower($mode);
             if ($modeLower === 'per running meter' || strpos($modeLower, 'meter') !== false) {
                 $stdLength = 6.0;
                 if ($qty < $stdLength && $qty > 0) {
                     $remLength = $stdLength - $qty;
-                    $conn->query("INSERT INTO cut_pieces (product_id, original_length, remaining_length, quantity, notes)
-                                  VALUES ($pid, $stdLength, $remLength, 1, 'Logged from Direct Invoice $invoice_number')");
+                    transferCutPieceToLocation($conn, $pid, $stdLength, $remLength, 1, "Logged from Direct Invoice $invoice_number", 'CUT-PIECE');
                 }
             }
         }
     }
 
     $conn->commit();
+    logActivity($conn, 'Invoices', "Created Direct Invoice $invoice_number", '', "Grand Total: ₹" . number_format((float)$grand_total, 2));
     header("Location: invoice_view.php?id=" . $invoice_id);
     exit;
 

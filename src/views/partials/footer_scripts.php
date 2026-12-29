@@ -28,6 +28,7 @@ if (!isset($assets_path)) {
 <script src="<?= $assets_path ?>js/dataTables.bootstrap4.min.js"></script>
 <script src="<?= $assets_path ?>js/bootstrap.bundle.min.js"></script>
 <script src="<?= $assets_path ?>plugins/select2/js/select2.min.js"></script>
+<script src="<?= $assets_path ?>js/smart_product_search.js"></script>
 <script src="<?= $assets_path ?>js/moment.min.js"></script>
 <script src="<?= $assets_path ?>js/bootstrap-datetimepicker.min.js"></script>
 <script src="<?= $assets_path ?>plugins/sweetalert/sweetalert2.all.min.js"></script>

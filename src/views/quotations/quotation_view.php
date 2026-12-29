@@ -4,6 +4,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/length_stock_helper.php';
 
 if (!isset($_GET['id'])) {
     die("Quotation not found.");
@@ -42,24 +43,13 @@ WHERE qi.quotation_id='$quotation_id'
 ");
 
 $qtnItems = [];
-$priceChangedItems = [];
 $isConvertedQtn = (strtolower($q['status'] ?? '') === 'converted');
 if ($item_sql) {
     while ($r = $item_sql->fetch_assoc()) {
         $qtnItems[] = $r;
-        if (!$isConvertedQtn) {
-            $quotedRate = (float)($r['base_price'] ?? $r['rate'] ?? 0);
-            $liveRate = ((float)($r['current_len_rate'] ?? 0) > 0) ? (float)$r['current_len_rate'] : (float)($r['current_prod_rate'] ?? 0);
-            if (abs($liveRate - $quotedRate) > 0.01) {
-                $priceChangedItems[] = [
-                    'name' => $r['product_name'] . (!empty($r['length_label']) ? ' (' . $r['length_label'] . ')' : ''),
-                    'old' => $quotedRate,
-                    'new' => $liveRate,
-                ];
-            }
-        }
     }
 }
+$priceChangedItems = !$isConvertedQtn ? getQuotationPriceChangedItems($conn, $quotation_id) : [];
 ?>
 
 <!DOCTYPE html>
@@ -136,6 +126,16 @@ if ($item_sql) {
 <p class="quotation-number"><?php echo htmlspecialchars(!empty($q['quotation_number']) ? $q['quotation_number'] : ('QTN-' . str_pad($quotation_id,4,'0',STR_PAD_LEFT))); ?></p>
 </div>
 <div class="quotation-actions">
+<?php $waUrl = buildWhatsAppUrl($q['client_phone'] ?? ''); ?>
+<?php if ($waUrl !== ''): ?>
+<a href="<?= htmlspecialchars($waUrl) ?>" target="_blank" class="btn btn-success" style="font-weight: 700; background: #25D366; border-color: #25D366;">
+<i class="fab fa-whatsapp me-1"></i> WhatsApp
+</a>
+<?php else: ?>
+<button type="button" onclick="alert('Customer phone number is missing!');" class="btn btn-success" style="font-weight: 700; background: #25D366; border-color: #25D366; opacity: 0.7;">
+<i class="fab fa-whatsapp me-1"></i> WhatsApp
+</button>
+<?php endif; ?>
 <a href="quotation_edit.php?id=<?= $quotation_id ?>" class="btn btn-warning text-dark" style="font-weight: 700;"><i class="fas fa-edit me-1"></i> Edit</a>
 <a href="quotation_print.php?id=<?php echo $quotation_id; ?>"
 class="btn btn-light" target="_blank">

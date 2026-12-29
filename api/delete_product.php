@@ -4,36 +4,34 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/rbac_helper.php';
+require_once __DIR__ . '/../src/config/approval_challan_helper.php';
 
-if (!isset($_SESSION['user']['role']) || $_SESSION['user']['role'] !== 'admin') {
-    http_response_code(403);
-    echo "<script>alert('Unauthorized: Only administrators can delete products.'); window.history.back();</script>";
-    exit;
-}
+requireRoles(['admin']);
+ensureApprovalAndChallanSchema($conn);
 
 $redirectTo = $_SERVER['HTTP_REFERER'] ?? '/src/views/products/productlist.php';
 $redirectToJs = json_encode($redirectTo);
 
 if (isset($_GET['id'])) {
     $product_id = (int)$_GET['id'];
+    $pRes = $conn->query("SELECT product_name FROM products WHERE product_id = $product_id LIMIT 1");
+    $pName = ($pRes && $pRes->num_rows > 0) ? $pRes->fetch_assoc()['product_name'] : "Product #$product_id";
 
-    // Step 1: Check if the product is linked to any purchase or quotation items
-    $check = $conn->query("SELECT * FROM purchase_items WHERE product_id = $product_id");
+    // Check historical links across purchases, quotations, and sales invoices
+    $check = $conn->query("SELECT id FROM purchase_items WHERE product_id = $product_id LIMIT 1");
+    $quotationCheck = $conn->query("SELECT id FROM quotation_items WHERE product_id = $product_id LIMIT 1");
+    $invoiceCheck = $conn->query("SELECT id FROM sales_invoice_items WHERE product_id = $product_id LIMIT 1");
 
-    if (!$check) {
-        die("Error checking product usage: " . $conn->error());
-    }
+    $hasHistory = ($check && $check->num_rows > 0)
+        || ($quotationCheck && $quotationCheck->num_rows > 0)
+        || ($invoiceCheck && $invoiceCheck->num_rows > 0);
 
-    if ($check->num_rows > 0) {
-        // Product is in use - do not delete
-        echo "<script>alert('Cannot delete: This product is linked to existing purchase invoices.');
-              window.location.href=$redirectToJs;</script>";
-        exit;
-    }
-
-    $quotationCheck = $conn->query("SELECT * FROM quotation_items WHERE product_id = $product_id");
-    if ($quotationCheck && $quotationCheck->num_rows > 0) {
-        echo "<script>alert('Cannot delete: This product is linked to existing quotations.');
+    if ($hasHistory) {
+        // Safe deactivation/archiving to preserve historical transactions
+        $conn->query("UPDATE products SET is_active = 0 WHERE product_id = $product_id");
+        logActivity($conn, 'Products', "Archived product #$product_id ($pName) — linked to historical transactions", 'Active', 'Archived');
+        echo "<script>alert('Product archived safely (deactivated) because it is linked to historical purchases, quotations, or invoices.');
               window.location.href=$redirectToJs;</script>";
         exit;
     }

@@ -1,13 +1,10 @@
 <?php
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/rbac_helper.php';
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
-
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo "Unauthorized access.";
-    exit;
-}
+requireRoles(['admin']);
 
 $product_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $product = null;
@@ -265,8 +262,8 @@ if (empty($existingLocations)) {
                 <div class="row">
                     <div class="col-lg-4 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>Product Size <span class="required-field">*</span></label>
-                            <input type="text" name="size" class="form-control" required placeholder="e.g., 20x20x1.40mm, 100x50mm, 8x4ft" value="<?= htmlspecialchars($product['size'] ?? '') ?>">
+                            <label>Product Size <small class="text-muted">(Optional)</small></label>
+                            <input type="text" name="size" class="form-control" placeholder="e.g., 20x20x1.40mm, 100x50mm, 8x4ft" value="<?= htmlspecialchars($product['size'] ?? '') ?>">
                         </div>
                     </div>
 
@@ -386,7 +383,7 @@ if (empty($existingLocations)) {
                             <div class="col-lg-3 col-sm-6 col-12">
                                 <div class="form-group">
                                     <label>Quantity at Location</label>
-                                    <input type="number" min="0" name="location_qty[]" class="form-control" placeholder="e.g., 50" value="<?= htmlspecialchars((string)$loc['qty']) ?>">
+                                    <input type="number" name="location_qty[]" class="form-control" placeholder="e.g., 50" value="<?= htmlspecialchars((string)$loc['qty']) ?>">
                                 </div>
                             </div>
 
@@ -520,8 +517,7 @@ function loadLocationOptions() {
         }
         let html = '<option value="">Select Location</option>';
         (res.data || []).forEach(loc => {
-            const label = (loc.row_name ? loc.row_name + ' - ' : '') + loc.location_code;
-            html += `<option value="${escapeAttr(loc.location_code)}">${escapeHtml(label)}</option>`;
+            html += `<option value="${escapeAttr(loc.location_code)}">${escapeHtml(loc.location_code)}</option>`;
         });
         locationOptionsHtml = html;
         $('.location-select').each(function() {
@@ -581,10 +577,10 @@ $(document).ready(function() {
             return false;
         }
 
-        // Auto-fill selling price if left empty
+        // Auto-sync selling price when base_price changes (unless user manually edited selling_price)
         const basePriceVal = parseFloat($('#base_price').val()) || 0;
         let sellingPriceInput = $('#selling_price');
-        if (!sellingPriceInput.val() || parseFloat(sellingPriceInput.val()) <= 0) {
+        if (!sellingPriceInput.data('manuallyEdited') || !sellingPriceInput.val() || parseFloat(sellingPriceInput.val()) <= 0) {
             sellingPriceInput.val(basePriceVal);
         }
 
@@ -612,6 +608,7 @@ $(document).ready(function() {
         });
     });
 
+    $('#selling_price').on('input', function() { $(this).data('manuallyEdited', true); });
     $('#weight_per_piece, #base_price').on('input', updateWeightCostPreview);
     updateWeightCostPreview();
 });

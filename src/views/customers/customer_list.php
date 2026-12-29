@@ -4,11 +4,8 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include __DIR__ . '/../../config/db.php';
-
-if (!isset($_SESSION['user']) || !isset($_SESSION['user']['role'])) {
-    echo "Unauthorized access.";
-    exit;
-}
+require_once __DIR__ . '/../../config/rbac_helper.php';
+requireRoles(['admin', 'sales']);
 
 $customers = $conn->query("SELECT id, name, phone, company, contact_person, address, additional_info, created_at FROM customers ORDER BY id DESC");
 ?>
@@ -57,6 +54,15 @@ $customers = $conn->query("SELECT id, name, phone, company, contact_person, addr
 
 <div class="card customer-list-card">
 <div class="card-body">
+<div class="row mb-3 align-items-center g-2">
+    <div class="col-md-5 col-lg-4">
+        <div class="input-group">
+            <span class="input-group-text bg-white"><i class="fas fa-search text-muted"></i></span>
+            <input type="text" id="customerSearchInput" class="form-control" placeholder="Search by name, company, contact, phone, address...">
+            <button type="button" class="btn btn-outline-secondary d-none" id="clearCustomerSearch" title="Clear search">&times;</button>
+        </div>
+    </div>
+</div>
 <div class="table-responsive customer-list-wrap">
 <table class="table datanew customer-list-table">
 <thead>
@@ -74,8 +80,17 @@ $customers = $conn->query("SELECT id, name, phone, company, contact_person, addr
 <tbody>
 <?php if (!$customers || $customers->num_rows === 0): ?>
 <tr><td colspan="8" class="text-center">No customers found.</td></tr>
-<?php else: while ($customer = $customers->fetch_assoc()): ?>
-<tr>
+<?php else: while ($customer = $customers->fetch_assoc()):
+    $custSearch = strtolower(trim(
+        ($customer['name'] ?? '') . ' ' .
+        ($customer['company'] ?? '') . ' ' .
+        ($customer['contact_person'] ?? '') . ' ' .
+        ($customer['phone'] ?? '') . ' ' .
+        ($customer['address'] ?? '') . ' ' .
+        ($customer['additional_info'] ?? '')
+    ));
+?>
+<tr class="customer-row" data-search="<?= htmlspecialchars($custSearch) ?>">
     <td><label class="checkboxs"><input type="checkbox" class="customer-checkbox" value="<?= (int)$customer['id'] ?>" aria-label="Select <?= htmlspecialchars($customer['name']) ?>"><span class="checkmarks"></span></label></td>
     <td><?= htmlspecialchars($customer['name'] ?? '') ?></td>
     <td><?= htmlspecialchars($customer['company'] ?? '') ?></td>
@@ -84,6 +99,9 @@ $customers = $conn->query("SELECT id, name, phone, company, contact_person, addr
     <td><?= htmlspecialchars($customer['address'] ?? '') ?></td>
     <td><?= htmlspecialchars($customer['additional_info'] ?? '') ?></td>
     <td>
+        <a href="ledger.php?customer_id=<?= (int)$customer['id'] ?>" class="me-2 text-primary" data-bs-toggle="tooltip" title="View Customer Ledger">
+            <i class="fas fa-book-open"></i>
+        </a>
         <a class="me-3" href="customer_edit.php?id=<?= (int)$customer['id'] ?>" data-bs-toggle="tooltip" title="Edit">
             <img src="<?= $assets_path ?>img/icons/edit.svg" alt="Edit">
         </a>
@@ -110,6 +128,23 @@ $customers = $conn->query("SELECT id, name, phone, company, contact_person, addr
 <?php if (in_array($role, ['admin', 'sales'], true)): ?>
 <script>
 $(function () {
+    function filterCustomers() {
+        const q = ($('#customerSearchInput').val() || '').toLowerCase().trim();
+        $('#clearCustomerSearch').toggleClass('d-none', q === '');
+        const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+        let visible = 0;
+        $('.customer-row').each(function () {
+            const hay = ($(this).data('search') || '').toString();
+            const match = tokens.every(t => hay.indexOf(t) !== -1);
+            $(this).toggle(match);
+            if (match) visible++;
+        });
+    }
+    $('#customerSearchInput').on('input', filterCustomers);
+    $('#clearCustomerSearch').on('click', function () {
+        $('#customerSearchInput').val('').trigger('input').focus();
+    });
+
     const selectAll = $('#select-all-customers');
     const deleteButton = $('#delete-selected-customers');
 

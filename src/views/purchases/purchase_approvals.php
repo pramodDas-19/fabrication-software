@@ -78,7 +78,7 @@ if ($isUnlocked) {
     function getInvoiceItems($conn, $invId) {
         $invId = (int)$invId;
         $items = [];
-        $res = $conn->query("SELECT it.*, p.product_name, p.calculation_mode, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, c.category_name AS category, s.subcategory_name AS subcategory 
+        $res = $conn->query("SELECT it.*, p.product_name, p.calculation_mode, COALESCE(p.bundle_rate, 0) AS product_bundle_rate, COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size, c.category_name AS category, s.subcategory_name AS subcategory 
                              FROM purchase_items it 
                              LEFT JOIN products p ON p.product_id = it.product_id 
                              LEFT JOIN categories c ON c.category_id = p.category_id
@@ -700,18 +700,24 @@ if ($isUnlocked) {
                                             $info = !empty($it['additional_info']) ? json_decode($it['additional_info'], true) : [];
                                             $loc = is_array($info) ? ($info['storage_location'] ?? 'UNASSIGNED') : 'UNASSIGNED';
                                             $grid = is_array($info) ? ($info['storage_grid'] ?? '') : '';
+                                            $lenLbl = is_array($info) ? trim((string)($info['length_label'] ?? '')) : '';
+                                            $bdlM = is_array($info) ? (float)($info['bundle_meters'] ?? 0) : 0;
                                             $cost = (float)($it['total'] ?: $it['amount'] ?: 0);
                                         ?>
                                         <tr>
                                             <td><?= $n++ ?></td>
-                                            <td><strong><?= htmlspecialchars($it['product_name'] ?: ('Product #' . $it['product_id'])) ?></strong></td>
+                                            <td>
+                                                <strong><?= htmlspecialchars($it['product_name'] ?: ('Product #' . $it['product_id'])) ?></strong>
+                                                <?php if ($lenLbl !== ''): ?> <span class="badge bg-info text-dark" style="font-size:11px;"><?= htmlspecialchars($lenLbl) ?></span><?php endif; ?>
+                                                <?php if ($bdlM > 0): ?> <span class="badge bg-secondary" style="font-size:11px;"><?= $bdlM ?> m/bdl</span><?php endif; ?>
+                                            </td>
                                             <td><?= htmlspecialchars($it['category'] ?: '—') ?></td>
                                             <td><span class="badge bg-light text-dark" style="font-size:12px;"><?= (float)$it['quantity'] ?></span></td>
                                             <td>₹<?= number_format((float)$it['rate'], 2) ?></td>
                                             <td><strong>₹<?= number_format($cost, 2) ?></strong></td>
                                             <td>
                                                 <span class="badge" style="background:#e0f2fe; color:#0369a1; font-weight:600; font-size:12px;">
-                                                    <i class="fas fa-map-marker-alt me-1"></i> <?= htmlspecialchars($loc) ?><?= $grid ? ' &middot; ' . htmlspecialchars($grid) : '' ?>
+                                                    <i class="fas fa-map-marker-alt me-1"></i> <?= htmlspecialchars($loc) ?>
                                                 </span>
                                             </td>
                                         </tr>
@@ -768,6 +774,11 @@ if ($isUnlocked) {
                                     <button type="button" class="btn-expand" onclick="toggleDetails(<?= $hId ?>)">
                                         <i class="fas fa-list-ul"></i> View Products
                                     </button>
+                                    <?php if ($isApproved): ?>
+                                    <button type="button" class="btn btn-sm btn-outline-primary ms-2" style="border-radius:8px; font-weight:600;" onclick="openApprovalReviewModal(<?= $hId ?>, true)">
+                                        <i class="fas fa-edit me-1"></i> Edit
+                                    </button>
+                                    <?php endif; ?>
                                 </div>
                             </div>
 
@@ -816,8 +827,8 @@ if ($isUnlocked) {
 <!-- ============================================== -->
 <!-- EDITABLE PURCHASE APPROVAL REVIEW MODAL        -->
 <!-- ============================================== -->
-<div class="modal fade" id="approvalReviewModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+<div class="modal fade" id="approvalReviewModal" tabindex="-1" aria-hidden="true" style="z-index: 1060;">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: min(1140px, 95vw);">
         <div class="modal-content" style="border-radius: 14px; border: none; overflow: hidden; box-shadow: 0 20px 45px rgba(15,23,42,0.2);">
             <div class="modal-header" style="background: linear-gradient(135deg, #1E5AA8 0%, #F08A2E 100%); color: #fff; padding: 18px 24px;">
                 <div>
@@ -826,7 +837,7 @@ if ($isUnlocked) {
                     </h5>
                     <small style="opacity: 0.9;">Verify or edit unit price, weight, quantity, and location. Saving commits stock & applies unified pricing.</small>
                 </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" data-bs-dismiss="modal" aria-label="Close" style="background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.5); color: #fff; width: 34px; height: 34px; border-radius: 50%; font-size: 20px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">&times;</button>
             </div>
             <div class="modal-body" style="padding: 24px; background: #f8fafc;">
                 <input type="hidden" id="reviewInvoiceId">
@@ -874,7 +885,7 @@ if ($isUnlocked) {
                                     <th style="width: 40px;">#</th>
                                     <th>Product & Category</th>
                                     <th style="width: 110px;">Qty</th>
-                                    <th style="width: 130px;">Unit Weight (kg)</th>
+                                    <th id="reviewWeightHeader" style="width: 130px;">Unit Weight (kg)</th>
                                     <th style="width: 140px;">Unit Rate (₹)</th>
                                     <th style="width: 130px;">Unit Price (₹)</th>
                                     <th style="width: 160px;">Location</th>
@@ -1003,17 +1014,47 @@ function toggleDetails(invId) {
 
 <?php
 // Serialize pending invoices for editable review modal
+require_once __DIR__ . '/../../config/length_stock_helper.php';
+$lengthStockMap = getProductLengthStockMap($conn);
 $jsPendingMap = [];
-if ($isUnlocked && !empty($pendingInvoices)) {
+$jsApprovedMap = [];
+if ($isUnlocked) {
+    $allToSerialize = [];
     foreach ($pendingInvoices as $pInv) {
+        $allToSerialize[] = ['inv' => $pInv, 'is_approved' => false];
+    }
+    foreach ($historyInvoices as $hInv) {
+        if (($hInv['approval_status'] ?? '') === 'approved') {
+            $allToSerialize[] = ['inv' => $hInv, 'is_approved' => true];
+        }
+    }
+    foreach ($allToSerialize as $entry) {
+        $pInv = $entry['inv'];
         $pId = (int)$pInv['id'];
         $pItems = getInvoiceItems($conn, $pId);
         $formattedItems = [];
         foreach ($pItems as $pit) {
+            $pid = (int)$pit['product_id'];
             $pInfo = !empty($pit['additional_info']) ? json_decode($pit['additional_info'], true) : [];
             $pLoc = is_array($pInfo) ? ($pInfo['storage_location'] ?? 'UNASSIGNED') : 'UNASSIGNED';
             $pGrid = is_array($pInfo) ? ($pInfo['storage_grid'] ?? '') : '';
-            $pLength = is_array($pInfo) ? ($pInfo['length_label'] ?? '') : '';
+            $pLength = is_array($pInfo) ? trim((string)($pInfo['length_label'] ?? '')) : '';
+            $pBundleMeters = is_array($pInfo) ? (float)($pInfo['bundle_meters'] ?? 0) : 0;
+            $pBundleRate = is_array($pInfo) ? (float)($pInfo['bundle_rate'] ?? 0) : 0;
+            if ($pBundleRate <= 0) {
+                $pBundleRate = (float)($pit['product_bundle_rate'] ?? 0);
+            }
+            $qtyVal = (float)$pit['quantity'];
+            $wtVal = (float)($pit['weight'] ?? 0);
+            $unitWtVal = ($qtyVal > 0 && $wtVal > 0) ? round($wtVal / $qtyVal, 3) : 0;
+            if ($pLength === '' && $unitWtVal > 0 && !empty($lengthStockMap[$pid])) {
+                foreach ($lengthStockMap[$pid] as $ls) {
+                    if ((float)$ls['weight_per_piece'] > 0 && abs((float)$ls['weight_per_piece'] - $unitWtVal) < 0.01) {
+                        $pLength = $ls['length_label'];
+                        break;
+                    }
+                }
+            }
             $pSizeFt = 0.0;
             if (preg_match('/(\d+(?:\.\d+)?)\s*ft/i', ($pit['standard_size'] ?? '') . ' ' . ($pit['product_name'] ?? ''), $fm)) {
                 $pSizeFt = (float)$fm[1];
@@ -1025,6 +1066,8 @@ if ($isUnlocked && !empty($pendingInvoices)) {
                 'category' => $pit['category'] ?: 'General',
                 'calculation_mode' => $pit['calculation_mode'] ?? $pit['mode'] ?? 'per_piece',
                 'length_label' => $pLength,
+                'bundle_meters' => $pBundleMeters,
+                'bundle_rate' => $pBundleRate,
                 'size_ft' => $pSizeFt,
                 'quantity' => (float)$pit['quantity'],
                 'weight' => (float)($pit['weight'] ?? 0),
@@ -1034,7 +1077,7 @@ if ($isUnlocked && !empty($pendingInvoices)) {
                 'grid' => $pGrid
             ];
         }
-        $jsPendingMap[$pId] = [
+        $payload = [
             'id' => $pId,
             'supplier_name' => $pInv['supplier_name'] ?: $pInv['party_name'] ?: '',
             'invoice_number' => $pInv['invoice_number'] ?: $pInv['invoice_no'] ?: ('INV-' . $pId),
@@ -1042,10 +1085,16 @@ if ($isUnlocked && !empty($pendingInvoices)) {
             'delivery_details' => $pInv['delivery_details'] ?: '',
             'items' => $formattedItems
         ];
+        if ($entry['is_approved']) {
+            $jsApprovedMap[$pId] = $payload;
+        } else {
+            $jsPendingMap[$pId] = $payload;
+        }
     }
 }
 ?>
 const pendingInvoicesMap = <?= json_encode($jsPendingMap, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const approvedInvoicesMap = <?= json_encode($jsApprovedMap, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 const warehouseLocationsList = <?= json_encode($warehouseLocations ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 const warehouseGridsMap = <?= json_encode($warehouseGridsMap ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
@@ -1078,13 +1127,44 @@ function isLengthClassifiedCat(cat) {
     return n === 'angle i beam flat & s/r bars' || n === 'a.i.f.b' || (n.includes('angle') && n.includes('beam') && n.includes('flat'));
 }
 
-function buildLengthSelectHtml(cat, currentLen) {
-    if (!isLengthClassifiedCat(cat)) return '';
-    const std = ['18 ft', '19 ft', '20 ft', '21 ft', '22 ft'];
+const productLengthMap = <?= json_encode($lengthStockMap, JSON_UNESCAPED_UNICODE) ?>;
+
+function buildLengthSelectHtml(productId, cat, currentLen) {
     const cur = String(currentLen || '').trim();
-    const opts = std.map(l => `<option value="${l}" ${cur.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`).join('');
-    const extraOpt = (cur && !std.some(s => s.toLowerCase() === cur.toLowerCase())) ? `<option value="${escHtml(cur)}" selected>${escHtml(cur)}</option>` : '';
-    return `<div class="mt-1"><select class="form-select form-select-sm rev-length" style="max-width:130px; font-size:11px;"><option value="">Select length…</option>${opts}${extraOpt}</select></div>`;
+    const saved = productLengthMap[productId] || [];
+    if (!isLengthClassifiedCat(cat) && !cur && saved.length === 0) return '';
+    const seen = new Set();
+    let opts = '';
+    saved.forEach(l => {
+        const lbl = String(l.length_label || '').trim();
+        if (!lbl || seen.has(lbl.toLowerCase())) return;
+        seen.add(lbl.toLowerCase());
+        const wtTxt = l.weight_per_piece > 0 ? ` (${l.weight_per_piece} kg)` : '';
+        opts += `<option value="${escHtml(lbl)}" data-wt="${l.weight_per_piece || 0}" ${cur.toLowerCase() === lbl.toLowerCase() ? 'selected' : ''}>${escHtml(lbl)}${wtTxt}</option>`;
+    });
+    ['18 ft', '19 ft', '20 ft', '21 ft', '22 ft'].forEach(l => {
+        if (seen.has(l.toLowerCase())) return;
+        seen.add(l.toLowerCase());
+        opts += `<option value="${l}" data-wt="0" ${cur.toLowerCase() === l.toLowerCase() ? 'selected' : ''}>${l}</option>`;
+    });
+    const extraOpt = (cur && !seen.has(cur.toLowerCase())) ? `<option value="${escHtml(cur)}" data-wt="0" selected>${escHtml(cur)}</option>` : '';
+    return `<div class="mt-1"><select class="form-select form-select-sm rev-length" style="max-width:155px; font-size:11px;" onchange="onReviewLengthChange(this)"><option value="">Select length…</option>${opts}${extraOpt}<option value="custom">Custom / Other (ft)</option></select><input type="text" class="form-control form-control-sm rev-length-custom mt-1" style="display:none; max-width:155px; font-size:11px;" placeholder="e.g. 15 ft"></div>`;
+}
+
+function onReviewLengthChange(sel) {
+    const tr = sel.closest('tr');
+    const customInp = tr.querySelector('.rev-length-custom');
+    if (customInp) {
+        customInp.style.display = (sel.value === 'custom') ? '' : 'none';
+        if (sel.value !== 'custom') customInp.value = '';
+    }
+    const opt = sel.options[sel.selectedIndex];
+    const wt = opt ? parseFloat(opt.getAttribute('data-wt') || '0') : 0;
+    if (wt > 0) {
+        const wtInput = tr.querySelector('.rev-weight');
+        if (wtInput) wtInput.value = wt;
+    }
+    recalculateReviewTotals();
 }
 
 function escHtml(str) {
@@ -1114,11 +1194,18 @@ function renumberReviewRows() {
     });
 }
 
-function openApprovalReviewModal(invId) {
-    const inv = pendingInvoicesMap[invId];
+function openApprovalReviewModal(invId, isEditApproved = false) {
+    const inv = isEditApproved ? approvedInvoicesMap[invId] : pendingInvoicesMap[invId];
     if (!inv) {
         alert('Invoice details not found.');
         return;
+    }
+    window._reviewActionMode = isEditApproved ? 'edit_approved' : 'approve';
+    const commitBtn = document.getElementById('confirmCommitBtn');
+    if (commitBtn) {
+        commitBtn.innerHTML = isEditApproved
+            ? '<i class="fas fa-save me-1"></i> Save Changes &amp; Update Stock'
+            : '<i class="fas fa-check-double me-1"></i> Confirm &amp; Commit to Stock';
     }
 
     document.getElementById('reviewInvoiceId').value = inv.id;
@@ -1131,7 +1218,7 @@ function openApprovalReviewModal(invId) {
     tbody.innerHTML = inv.items.map((it, idx) => {
         const locOptions = warehouseLocationsList.map(wl => {
             const sel = (wl.location_code === it.location) ? 'selected' : '';
-            return `<option value="${escHtml(wl.location_code)}" ${sel}>${escHtml(wl.location_code)}${wl.row_name ? ' - ' + escHtml(wl.row_name) : ''}</option>`;
+            return `<option value="${escHtml(wl.location_code)}" ${sel}>${escHtml(wl.location_code)}</option>`;
         }).join('');
         const unassignedOpt = `<option value="UNASSIGNED" ${(!it.location || it.location === 'UNASSIGNED') ? 'selected' : ''}>UNASSIGNED</option>`;
 
@@ -1149,32 +1236,53 @@ function openApprovalReviewModal(invId) {
                 <td>
                     <strong>${escHtml(it.product_name)}</strong>
                     <div class="text-muted" style="font-size:11px;">${escHtml(it.category)} &middot; Mode: ${escHtml(it.calculation_mode)}</div>
-                    ${buildLengthSelectHtml(it.category, it.length_label)}
+                    ${buildLengthSelectHtml(it.product_id, it.category, it.length_label)}
                 </td>
                 <td>
                     <input type="number" step="0.01" min="0.01" class="form-control form-control-sm rev-qty" value="${it.quantity}" oninput="recalculateReviewTotals()">
                 </td>
-                <td>
-                    <input type="number" step="0.001" min="0" class="form-control form-control-sm rev-weight" value="${(it.quantity > 0 && it.weight > 0) ? parseFloat((it.weight / it.quantity).toFixed(3)) : 0}" oninput="recalculateReviewTotals()">
+                <td class="rev-weight-cell">
+                    ${(it.calculation_mode === 'per_meter' || it.calculation_mode === 'per_bundle')
+                        ? `<label class="text-muted" style="font-size:10px; display:block;">Meters/Bdl</label><input type="number" step="0.01" min="0" class="form-control form-control-sm rev-bundle-meters" value="${it.bundle_meters || 0}" oninput="recalculateReviewTotals()"><input type="hidden" class="rev-weight" value="0">`
+                        : (it.calculation_mode === 'per_foot'
+                            ? `<span class="text-muted small">—</span><input type="hidden" class="rev-weight" value="0">`
+                            : `<input type="number" step="0.001" min="0" class="form-control form-control-sm rev-weight" value="${(it.quantity > 0 && it.weight > 0) ? parseFloat((it.weight / it.quantity).toFixed(3)) : 0}" oninput="recalculateReviewTotals()">`)
+                    }
                 </td>
                 <td>
-                    <input type="number" step="0.01" min="0" class="form-control form-control-sm rev-rate" value="${it.rate}" oninput="recalculateReviewTotals()">
+                    ${it.calculation_mode === 'per_meter'
+                        ? `<label class="text-muted" style="font-size:10px; display:block;">Meter ₹</label><input type="number" step="0.01" min="0" class="form-control form-control-sm rev-rate mb-1" value="${it.rate}" oninput="recalculateReviewTotals()"><label class="text-muted" style="font-size:10px; display:block;">Bundle/Roll ₹</label><input type="number" step="0.01" min="0" class="form-control form-control-sm rev-bundle-rate" value="${it.bundle_rate || 0}" oninput="recalculateReviewTotals()">`
+                        : (it.calculation_mode === 'per_bundle'
+                            ? `<label class="text-muted" style="font-size:10px; display:block;">Bundle ₹</label><input type="number" step="0.01" min="0" class="form-control form-control-sm rev-bundle-rate" value="${it.bundle_rate || it.rate}" oninput="recalculateReviewTotals()"><input type="hidden" class="rev-rate" value="${it.bundle_rate || it.rate}">`
+                            : `<input type="number" step="0.01" min="0" class="form-control form-control-sm rev-rate" value="${it.rate}" oninput="recalculateReviewTotals()">`)
+                    }
                 </td>
                 <td>
                     <strong class="rev-line-total" style="color:#1E5AA8;">₹0.00</strong>
                 </td>
                 <td>
-                    <select class="form-select form-select-sm rev-loc mb-1" onchange="onReviewLocationChange(this)">
+                    <select class="form-select form-select-sm rev-loc">
                         ${unassignedOpt}
                         ${locOptions}
-                    </select>
-                    <select class="form-select form-select-sm rev-grid">
-                        ${buildGridOptionsHtml(it.location, it.grid)}
                     </select>
                 </td>
             </tr>
         `;
     }).join('');
+
+    const hasWeightItems = inv.items.some(it => ['weight_x_cost', 'Weight x Cost', 'per_kg'].includes(it.calculation_mode));
+    const hasBundleItems = inv.items.some(it => ['per_meter', 'per_bundle'].includes(it.calculation_mode));
+    const wtHeader = document.getElementById('reviewWeightHeader');
+    const wtFooter = document.getElementById('reviewTotalWeight');
+    const showWtCol = hasWeightItems || hasBundleItems;
+    if (wtHeader) {
+        wtHeader.style.display = showWtCol ? '' : 'none';
+        wtHeader.textContent = (hasWeightItems && hasBundleItems) ? 'Weight / Meters' : (hasBundleItems ? 'Meters / Bundle' : 'Unit Weight (kg)');
+    }
+    if (wtFooter) wtFooter.style.display = showWtCol ? '' : 'none';
+    document.querySelectorAll('#reviewItemsBody .rev-weight-cell').forEach(td => {
+        td.style.display = showWtCol ? '' : 'none';
+    });
 
     recalculateReviewTotals();
 
@@ -1186,32 +1294,72 @@ function openApprovalReviewModal(invId) {
 function recalculateReviewTotals() {
     let sumQty = 0;
     let sumWeight = 0;
+    let sumMeters = 0;
     let sumGrand = 0;
 
     document.querySelectorAll('#reviewItemsBody tr').forEach(tr => {
         const mode = tr.getAttribute('data-mode') || 'per_piece';
-        const sizeFt = parseFloat(tr.getAttribute('data-size-ft')) || 0;
+        let sizeFt = parseFloat(tr.getAttribute('data-size-ft')) || 0;
+        const revLenSel = tr.querySelector('.rev-length');
+        if (revLenSel) {
+            const lenStr = (revLenSel.value === 'custom') ? (tr.querySelector('.rev-length-custom')?.value || '') : revLenSel.value;
+            const fm = String(lenStr || '').match(/(\d+(?:\.\d+)?)\s*ft/i);
+            if (fm) sizeFt = parseFloat(fm[1]) || sizeFt;
+        }
         const isWeightBased = (mode === 'per_kg' || mode === 'weight_x_cost' || mode === 'Weight x Cost');
         const qty = parseFloat(tr.querySelector('.rev-qty').value) || 0;
-        const unitWt = parseFloat(tr.querySelector('.rev-weight').value) || 0;
+        const unitWt = parseFloat(tr.querySelector('.rev-weight')?.value || '0') || 0;
         const rate = parseFloat(tr.querySelector('.rev-rate').value) || 0;
+        const bundleMeters = parseFloat(tr.querySelector('.rev-bundle-meters')?.value || '0') || 0;
+        const bundleRate = parseFloat(tr.querySelector('.rev-bundle-rate')?.value || '0') || 0;
 
         let unitPrice = rate;
         if (isWeightBased && unitWt > 0) {
             unitPrice = unitWt * rate;
         } else if (mode === 'per_foot' && sizeFt > 0) {
             unitPrice = sizeFt * rate;
+        } else if (mode === 'per_bundle') {
+            unitPrice = bundleRate > 0 ? bundleRate : rate;
+        } else if (mode === 'per_meter') {
+            unitPrice = bundleRate > 0 ? bundleRate : (bundleMeters > 0 ? bundleMeters * rate : rate);
         }
         const lineTotal = qty * unitPrice;
-        tr.querySelector('.rev-line-total').textContent = '₹' + unitPrice.toFixed(2);
+        let formulaHint = '';
+        if (mode === 'per_foot' && sizeFt > 0) {
+            formulaHint = `<div class="text-muted" style="font-size:10.5px;">${sizeFt} ft × ₹${rate.toFixed(2)}</div>`;
+        } else if (isWeightBased && unitWt > 0) {
+            formulaHint = `<div class="text-muted" style="font-size:10.5px;">${unitWt} kg × ₹${rate.toFixed(2)}</div>`;
+        } else if (mode === 'per_bundle' && bundleMeters > 0) {
+            formulaHint = `<div class="text-muted" style="font-size:10.5px;">${bundleMeters} m/bdl</div>`;
+        } else if (mode === 'per_meter') {
+            if (bundleRate > 0) {
+                formulaHint = `<div class="text-muted" style="font-size:10.5px;">Bundle ₹${bundleRate.toFixed(2)} × ${qty} (Meter ₹${rate.toFixed(2)} saved)</div>`;
+            } else if (bundleMeters > 0) {
+                formulaHint = `<div class="text-muted" style="font-size:10.5px;">${bundleMeters} m × Meter ₹${rate.toFixed(2)} (No Bundle ₹)</div>`;
+            }
+        }
+        formulaHint += `<div class="fw-semibold text-dark" style="font-size:11px;">Total: ₹${lineTotal.toFixed(2)}</div>`;
+        tr.querySelector('.rev-line-total').innerHTML = '₹' + unitPrice.toFixed(2) + formulaHint;
 
         sumQty += qty;
         sumWeight += (qty * unitWt);
+        if (mode === 'per_meter' || mode === 'per_bundle') {
+            sumMeters += (qty * bundleMeters);
+        }
         sumGrand += lineTotal;
     });
 
     document.getElementById('reviewTotalQty').textContent = sumQty;
-    document.getElementById('reviewTotalWeight').textContent = sumWeight.toFixed(2) + ' kg';
+    const wtFooterEl = document.getElementById('reviewTotalWeight');
+    if (wtFooterEl) {
+        if (sumWeight > 0 && sumMeters > 0) {
+            wtFooterEl.textContent = sumWeight.toFixed(2) + ' kg / ' + sumMeters.toFixed(1) + ' m';
+        } else if (sumMeters > 0) {
+            wtFooterEl.textContent = sumMeters.toFixed(1) + ' m';
+        } else {
+            wtFooterEl.textContent = sumWeight.toFixed(2) + ' kg';
+        }
+    }
     document.getElementById('reviewGrandTotal').textContent = '₹' + sumGrand.toFixed(2);
 }
 
@@ -1237,7 +1385,15 @@ function submitApprovedReview() {
         const rate = parseFloat(tr.querySelector('.rev-rate').value) || 0;
         const loc = tr.querySelector('.rev-loc').value;
         const grid = tr.querySelector('.rev-grid') ? tr.querySelector('.rev-grid').value : '';
-        const lengthLabel = tr.querySelector('.rev-length') ? tr.querySelector('.rev-length').value : '';
+        const lenSel = tr.querySelector('.rev-length');
+        const lenCustom = tr.querySelector('.rev-length-custom');
+        let lengthLabel = lenSel ? lenSel.value : '';
+        if (lengthLabel === 'custom') {
+            lengthLabel = lenCustom ? lenCustom.value.trim() : '';
+        }
+
+        const bundleMeters = tr.querySelector('.rev-bundle-meters') ? (parseFloat(tr.querySelector('.rev-bundle-meters').value) || 0) : 0;
+        const bundleRate = tr.querySelector('.rev-bundle-rate') ? (parseFloat(tr.querySelector('.rev-bundle-rate').value) || 0) : 0;
 
         if (qty <= 0 || rate < 0) {
             hasInvalid = true;
@@ -1247,6 +1403,8 @@ function submitApprovedReview() {
             quantity: qty,
             weight: wt,
             rate: rate,
+            bundle_meters: bundleMeters,
+            bundle_rate: bundleRate,
             location: loc,
             grid: grid,
             length_label: lengthLabel
@@ -1263,7 +1421,7 @@ function submitApprovedReview() {
     btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Committing...';
 
     const fd = new FormData();
-    fd.append('action', 'approve');
+    fd.append('action', window._reviewActionMode || 'approve');
     fd.append('invoice_id', invId);
     fd.append('supplier_name', supplier);
     fd.append('invoice_number', invNum);

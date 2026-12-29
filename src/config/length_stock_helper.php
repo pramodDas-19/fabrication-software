@@ -69,7 +69,7 @@ function ensureLengthStockSchema($conn): void {
                 $existingCols[] = $c['name'] ?? '';
             }
         }
-        foreach (['length_label', 'item_description'] as $colName) {
+        foreach (['length_label', 'item_description', 'sell_by'] as $colName) {
             if (!in_array($colName, $existingCols, true)) {
                 @$conn->query("ALTER TABLE $tbl ADD COLUMN $colName TEXT DEFAULT NULL");
             }
@@ -87,6 +87,10 @@ function ensureLengthStockSchema($conn): void {
     if (!in_array('stock_threshold', $pCols, true)) {
         @$conn->query("ALTER TABLE products ADD COLUMN stock_threshold INTEGER DEFAULT 50");
         @$conn->query("UPDATE products SET stock_threshold = 50 WHERE stock_threshold IS NULL");
+    }
+    if (!in_array('bundle_rate', $pCols, true)) {
+        @$conn->query("ALTER TABLE products ADD COLUMN bundle_rate REAL DEFAULT 0");
+        @$conn->query("UPDATE products SET bundle_rate = 0 WHERE bundle_rate IS NULL");
     }
 }
 
@@ -121,8 +125,22 @@ function getProductLengthStockMap($conn, ?int $productId = null): array {
 }
 
 /**
+ * Syncs products.quantity to the exact sum of its product_length_stock buckets (allowing negative balances).
+ */
+function syncProductTotalFromLengths($conn, int $productId): void {
+    if ($productId <= 0) {
+        return;
+    }
+    $res = $conn->query("SELECT COUNT(*) AS cnt, COALESCE(SUM(quantity), 0) AS total_qty FROM product_length_stock WHERE product_id = $productId");
+    if ($res && ($row = $res->fetch_assoc()) && (int)$row['cnt'] > 0) {
+        $totalQty = (float)$row['total_qty'];
+        $conn->query("UPDATE products SET quantity = $totalQty WHERE product_id = $productId");
+    }
+}
+
+/**
  * Credits (or upserts) stock for a specific (product_id, length_label) and updates updated_at
- * so the most recently added/updated length sorts first.
+ * so the most recently added/updated length sorts first. Supports negative-to-positive offset math.
  */
 function upsertProductLengthStock($conn, int $productId, string $lengthLabel, float $qtyDelta, float $weightPerPiece = 0, float $rate = 0): void {
     ensureLengthStockSchema($conn);
@@ -136,7 +154,7 @@ function upsertProductLengthStock($conn, int $productId, string $lengthLabel, fl
     $existing = $conn->query("SELECT id, weight_per_piece, rate, quantity FROM product_length_stock WHERE product_id = $productId AND length_label = '$escLabel' LIMIT 1");
     if ($existing && $existing->num_rows > 0) {
         $row = $existing->fetch_assoc();
-        $newQty = max(0, (float)$row['quantity'] + $qtyDelta);
+        $newQty = (float)$row['quantity'] + $qtyDelta;
         $newWeight = $weightPerPiece > 0 ? $weightPerPiece : (float)$row['weight_per_piece'];
         $newRate = $rate > 0 ? $rate : (float)$row['rate'];
         $conn->query("
@@ -149,16 +167,18 @@ function upsertProductLengthStock($conn, int $productId, string $lengthLabel, fl
             WHERE id = " . (int)$row['id']
         );
     } else {
-        $initQty = max(0, $qtyDelta);
+        $initQty = $qtyDelta;
         $conn->query("
             INSERT INTO product_length_stock (product_id, length_label, length_ft, weight_per_piece, rate, quantity, updated_at, created_at)
             VALUES ($productId, '$escLabel', $lenFt, $weightPerPiece, $rate, $initQty, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ");
     }
+    syncProductTotalFromLengths($conn, $productId);
 }
 
 /**
- * Deducts stock from a specific (product_id, length_label) bucket.
+ * Deducts stock from a specific (product_id, length_label) bucket (allows negative/backorder)
+ * and syncs products.quantity to the sum of length buckets.
  */
 function deductProductLengthStock($conn, int $productId, string $lengthLabel, float $qty): void {
     ensureLengthStockSchema($conn);
@@ -166,10 +186,160 @@ function deductProductLengthStock($conn, int $productId, string $lengthLabel, fl
     if ($productId <= 0 || $label === '' || $qty <= 0) {
         return;
     }
+    $lenFt = parseLengthFt($label);
     $escLabel = $conn->real_escape_string($label);
-    $conn->query("
-        UPDATE product_length_stock
-        SET quantity = CASE WHEN (quantity - $qty) < 0 THEN 0 ELSE (quantity - $qty) END
-        WHERE product_id = $productId AND length_label = '$escLabel'
+    $existing = $conn->query("SELECT id FROM product_length_stock WHERE product_id = $productId AND length_label = '$escLabel' LIMIT 1");
+    if ($existing && $existing->num_rows > 0) {
+        $row = $existing->fetch_assoc();
+        $conn->query("
+            UPDATE product_length_stock
+            SET quantity = quantity - $qty,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = " . (int)$row['id']
+        );
+    } else {
+        $negQty = -$qty;
+        $conn->query("
+            INSERT INTO product_length_stock (product_id, length_label, length_ft, weight_per_piece, rate, quantity, updated_at, created_at)
+            VALUES ($productId, '$escLabel', $lenFt, 0, 0, $negQty, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ");
+    }
+    syncProductTotalFromLengths($conn, $productId);
+}
+
+/**
+ * Computes the effective per-unit quotation price from a product's base rate,
+ * calculation mode, weight, and size text (matching create_quotation.php).
+ */
+function calculateQuotationUnitRate(float $rawRate, string $mode, float $weight = 0, string $sizeText = ''): float {
+    $m = strtolower(trim($mode));
+    if ((in_array($m, ['weight_x_cost', 'weight x cost', 'weight × rate', 'weight x rate'], true) || strpos($m, 'weight') !== false) && $weight > 0) {
+        return round($rawRate * $weight, 2);
+    }
+    if (in_array($m, ['per_foot', 'per foot', 'by running foot'], true) && preg_match('/(\d+(?:\.\d+)?)\s*ft/i', $sizeText, $fm)) {
+        $ft = (float)$fm[1];
+        if ($ft > 0) {
+            return round($rawRate * $ft, 2);
+        }
+    }
+    return round($rawRate, 2);
+}
+
+/**
+ * Returns quotation items whose live effective unit price differs from their quoted base_price.
+ */
+function getQuotationPriceChangedItems($conn, int $quotationId): array {
+    if ($quotationId <= 0) {
+        return [];
+    }
+    $res = $conn->query("
+        SELECT qi.product_id, qi.base_price, qi.rate, qi.mode, qi.length_label, qi.sell_by,
+               p.product_name, p.rate AS current_prod_rate, COALESCE(p.bundle_rate, 0) AS current_bundle_rate,
+               p.weight AS prod_weight, p.calculation_mode,
+               COALESCE(NULLIF(p.size, ''), p.standard_size, '') AS standard_size,
+               pls.rate AS current_len_rate, pls.weight_per_piece AS current_len_weight
+        FROM quotation_items qi
+        INNER JOIN products p ON p.product_id = qi.product_id
+        LEFT JOIN product_length_stock pls
+          ON pls.product_id = qi.product_id AND pls.length_label = qi.length_label AND qi.length_label != ''
+        WHERE qi.quotation_id = $quotationId
     ");
+    $changed = [];
+    if ($res) {
+        while ($r = $res->fetch_assoc()) {
+            $quotedRate = (float)($r['base_price'] ?? $r['rate'] ?? 0);
+            $mode = (string)($r['calculation_mode'] ?: $r['mode'] ?: 'per_piece');
+            $isBundleSale = (strtolower(trim((string)($r['sell_by'] ?? ''))) === 'bundle');
+            $liveRawRate = ($isBundleSale && (float)($r['current_bundle_rate'] ?? 0) > 0)
+                ? (float)$r['current_bundle_rate']
+                : (((float)($r['current_len_rate'] ?? 0) > 0) ? (float)$r['current_len_rate'] : (float)($r['current_prod_rate'] ?? 0));
+            $unitWeight = ((float)($r['current_len_weight'] ?? 0) > 0)
+                ? (float)$r['current_len_weight']
+                : (float)preg_replace('/[^0-9.]/', '', (string)($r['prod_weight'] ?? ''));
+            $sizeText = trim((string)($r['length_label'] ?? '') . ' ' . (string)($r['standard_size'] ?? '') . ' ' . (string)($r['product_name'] ?? ''));
+            $liveUnitRate = calculateQuotationUnitRate($liveRawRate, $mode, $unitWeight, $sizeText);
+
+            // If length_label wasn't recorded on an older weight_x_cost row, check if quotedRate matches any saved length's live price
+            if (empty($r['length_label']) && abs($liveUnitRate - $quotedRate) > 0.01) {
+                $pidInt = (int)$r['product_id'];
+                $lsChk = $conn->query("SELECT weight_per_piece, rate FROM product_length_stock WHERE product_id = $pidInt");
+                $matchedSavedLen = false;
+                if ($lsChk) {
+                    while ($lsRow = $lsChk->fetch_assoc()) {
+                        $lsRaw = ((float)$lsRow['rate'] > 0) ? (float)$lsRow['rate'] : $liveRawRate;
+                        $lsUnit = calculateQuotationUnitRate($lsRaw, $mode, (float)$lsRow['weight_per_piece'], $sizeText);
+                        if (abs($lsUnit - $quotedRate) <= 0.01) {
+                            $matchedSavedLen = true;
+                            break;
+                        }
+                    }
+                }
+                if ($matchedSavedLen) {
+                    continue;
+                }
+            }
+
+            if (abs($liveUnitRate - $quotedRate) > 0.01) {
+                $changed[] = [
+                    'name' => $r['product_name'] . (!empty($r['length_label']) ? ' (' . $r['length_label'] . ')' : ''),
+                    'old' => $quotedRate,
+                    'new' => $liveUnitRate,
+                ];
+            }
+        }
+    }
+    return $changed;
+}
+
+/**
+ * Builds a wa.me URL for a customer phone number with a pre-filled message.
+ */
+function buildWhatsAppUrl(?string $phone, string $message = 'hi the is om sai steel and hardware'): string {
+    $digits = preg_replace('/[^0-9]/', '', (string)$phone);
+    if ($digits === '') {
+        return '';
+    }
+    if (strlen($digits) === 10) {
+        $digits = '91' . $digits;
+    }
+    return 'https://wa.me/' . $digits . '?text=' . rawurlencode($message);
+}
+
+/**
+ * Returns top most-sold / recently quoted / recently purchased products.
+ */
+function getSuggestedProducts($conn, int $limit = 8): array {
+    $limit = max(1, $limit);
+    $sql = "
+        SELECT p.product_id, p.product_name, p.rate, COALESCE(p.quantity, 0) AS stock,
+               COALESCE(p.location_code, '') AS location_code,
+               COALESCE(s.sold_cnt, 0) + COALESCE(q.qtn_cnt, 0) + COALESCE(pi.pur_cnt, 0) AS pop_score,
+               COALESCE(s.last_sold, q.last_qtn, pi.last_pur, p.created_at) AS last_used
+        FROM products p
+        LEFT JOIN (
+            SELECT product_id, COUNT(*) AS sold_cnt, MAX(id) AS last_sold
+            FROM sales_invoice_items
+            GROUP BY product_id
+        ) s ON s.product_id = p.product_id
+        LEFT JOIN (
+            SELECT product_id, COUNT(*) AS qtn_cnt, MAX(id) AS last_qtn
+            FROM quotation_items
+            GROUP BY product_id
+        ) q ON q.product_id = p.product_id
+        LEFT JOIN (
+            SELECT product_id, COUNT(*) AS pur_cnt, MAX(id) AS last_pur
+            FROM purchase_items
+            GROUP BY product_id
+        ) pi ON pi.product_id = p.product_id
+        ORDER BY pop_score DESC, p.quantity DESC, last_used DESC, p.product_id ASC
+        LIMIT $limit
+    ";
+    $res = $conn->query($sql);
+    $list = [];
+    if ($res) {
+        while ($r = $res->fetch_assoc()) {
+            $list[] = $r;
+        }
+    }
+    return $list;
 }

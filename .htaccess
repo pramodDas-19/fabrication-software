@@ -12,6 +12,8 @@
     Require all denied
 </Files>
 
+DirectoryIndex router.php index.php
+
 RewriteEngine On
 
 # Serve existing files/directories as-is (assets, src/*.php, api/*.php, etc.)

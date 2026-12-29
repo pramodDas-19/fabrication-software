@@ -66,24 +66,21 @@ try {
                 }
             }
 
+            $sizeText = trim((string)($it['standard_size'] ?? '') . ' ' . (string)($it['product_name'] ?? ''));
+            $newBase = calculateQuotationUnitRate($latestRate, $mode, $unitWeight, $sizeText);
+
             $oldBase = (float)($it['base_price'] ?? $it['rate'] ?? 0);
-            if (abs($latestRate - $oldBase) > 0.009) {
+            if (abs($newBase - $oldBase) > 0.009) {
                 $updatedCount++;
             }
 
-            $newFinal = $latestRate + $adj;
-            $amount = $qty * $newFinal;
-            if (($mode === 'weight_x_cost' || $mode === 'weight x cost') && $unitWeight > 0) {
-                $amount = $qty * $newFinal * $unitWeight;
-            } elseif ($mode === 'per_foot' && preg_match('/(\d+(?:\.\d+)?)\s*ft/i', ($it['standard_size'] ?? '') . ' ' . ($it['product_name'] ?? ''), $fm)) {
-                $amount = $qty * $newFinal * (float)$fm[1];
-            }
-            $amount = round($amount, 2);
+            $newFinal = round($newBase + $adj, 2);
+            $amount = round($qty * $newFinal, 2);
             $itemsSubtotal += $amount;
 
             $conn->query("
                 UPDATE quotation_items
-                SET base_price = $latestRate,
+                SET base_price = $newBase,
                     final_price = $newFinal,
                     rate = $newFinal,
                     amount = $amount,

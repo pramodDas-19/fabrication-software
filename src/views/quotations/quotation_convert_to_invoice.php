@@ -3,6 +3,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 include __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../config/erp_enhancements_helper.php';
 
 if (!isset($_SESSION['user']['role']) || !in_array($_SESSION['user']['role'], ['admin', 'sales'], true)) {
     http_response_code(403);
@@ -134,10 +135,11 @@ try {
             throw new Exception("Failed to record invoice item for product #$productId: " . $conn->error());
         }
 
-        // Deduct inventory (can reflect negative/backorder if stock is 0 as per Option B)
-        $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $productId");
+        // Deduct inventory (per-length bucket or total product stock, allowing negative/backorder)
         if ($lengthLabel !== '') {
             deductProductLengthStock($conn, $productId, $lengthLabel, $qty);
+        } else {
+            $conn->query("UPDATE products SET quantity = quantity - $qty WHERE product_id = $productId");
         }
 
         $lenNote = $lengthLabel !== '' ? " [$lengthLabel]" : '';
@@ -163,6 +165,8 @@ try {
     $conn->query("UPDATE quotations SET status = 'converted' WHERE id = $quotationId");
 
     $conn->commit();
+    $qNumLog = "QTN-" . str_pad($quotationId, 4, '0', STR_PAD_LEFT);
+    logActivity($conn, 'Quotations', "Converted $qNumLog to Invoice $invoiceNumber", 'Status: Quotation', "Invoice $invoiceNumber (₹" . number_format((float)$grandTotal, 2) . ")");
 
     // Redirect to Invoice View with success toast
     header("Location: ../invoices/invoice_view.php?id=" . $invoiceId . "&converted=1");

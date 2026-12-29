@@ -13,6 +13,34 @@ $role = strtolower($_SESSION['user']['role'] ?? 'admin');
 $userId = (int)($_SESSION['user']['id'] ?? 0);
 $isInventoryRole = in_array($role, ['inventory', 'inventory_manager'], true);
 $isSalesRole = ($role === 'sales');
+$isManagerRole = ($role === 'manager');
+
+$mgrPendingPurchases = 0;
+$mgrDeliveredInvoices = 0;
+$mgrPendingDelInvoices = 0;
+$mgrWarehouseTotal = 0;
+$mgrWarehouseUsed = 0;
+$mgrMyApprovals = [];
+if ($isManagerRole) {
+    require_once __DIR__ . '/../src/config/approval_challan_helper.php';
+    ensureApprovalAndChallanSchema($conn);
+    $r1 = @$conn->query("SELECT COUNT(*) AS c FROM purchase_invoices WHERE LOWER(COALESCE(approval_status, 'pending')) = 'pending'");
+    if ($r1) $mgrPendingPurchases = (int)($r1->fetch_assoc()['c'] ?? 0);
+    $r2 = @$conn->query("SELECT SUM(CASE WHEN LOWER(COALESCE(delivery_status,'pending'))='delivered' THEN 1 ELSE 0 END) AS del, SUM(CASE WHEN LOWER(COALESCE(delivery_status,'pending'))!='delivered' THEN 1 ELSE 0 END) AS pend FROM sales_invoices WHERE status='active'");
+    if ($r2 && $row2 = $r2->fetch_assoc()) {
+        $mgrDeliveredInvoices = (int)($row2['del'] ?? 0);
+        $mgrPendingDelInvoices = (int)($row2['pend'] ?? 0);
+    }
+    $r3 = @$conn->query("SELECT COUNT(*) AS tot, SUM(CASE WHEN COALESCE(used_units,0)>0 THEN 1 ELSE 0 END) AS used FROM warehouse_locations");
+    if ($r3 && $row3 = $r3->fetch_assoc()) {
+        $mgrWarehouseTotal = (int)($row3['tot'] ?? 0);
+        $mgrWarehouseUsed = (int)($row3['used'] ?? 0);
+    }
+    $r4 = @$conn->query("SELECT request_number, request_type, module, status, created_at FROM approval_requests WHERE requested_by = $userId ORDER BY id DESC LIMIT 6");
+    if ($r4) {
+        while ($row4 = $r4->fetch_assoc()) $mgrMyApprovals[] = $row4;
+    }
+}
 
 $salesQuoteWhere = $isSalesRole ? " WHERE created_by = $userId " : "";
 $salesInvWhereAnd = $isSalesRole ? " AND created_by = $userId " : "";
@@ -120,7 +148,7 @@ $monthlyInvoices = array_fill(1, 12, 0);
 $conversionRate = 0;
 
 if (!$isInventoryRole) {
-    if (!$isSalesRole) {
+    if (!$isSalesRole && !$isManagerRole) {
         $resUsers = $conn->query("SELECT id, name, email, role, user_code, status FROM users WHERE status = 'active' OR status = '1' OR status = 1 ORDER BY id ASC LIMIT 5");
         if ($resUsers) {
             while ($u = $resUsers->fetch_assoc()) {
@@ -155,7 +183,9 @@ if (!$isInventoryRole) {
     }
 
     // 9. Monthly Conversion Chart (Quotations vs Converted Invoices)
-    $resQMonth = $conn->query("SELECT CAST(strftime('%m', created_at) AS INTEGER) AS m, COUNT(*) AS cnt FROM quotations" . $salesQuoteWhere . " GROUP BY strftime('%m', created_at)");
+    $isSqliteDash = (stripos(get_class($conn), 'sqlite') !== false);
+    $monthExpr = $isSqliteDash ? "CAST(strftime('%m', created_at) AS INTEGER)" : "MONTH(created_at)";
+    $resQMonth = $conn->query("SELECT $monthExpr AS m, COUNT(*) AS cnt FROM quotations" . $salesQuoteWhere . " GROUP BY $monthExpr");
     if ($resQMonth) {
         while ($row = $resQMonth->fetch_assoc()) {
             $m = (int)$row['m'];
@@ -165,7 +195,7 @@ if (!$isInventoryRole) {
         }
     }
 
-    $resInvMonth = $conn->query("SELECT CAST(strftime('%m', created_at) AS INTEGER) AS m, COUNT(*) AS cnt FROM sales_invoices" . $salesInvWhere . " GROUP BY strftime('%m', created_at)");
+    $resInvMonth = $conn->query("SELECT $monthExpr AS m, COUNT(*) AS cnt FROM sales_invoices" . $salesInvWhere . " GROUP BY $monthExpr");
     if ($resInvMonth) {
         while ($row = $resInvMonth->fetch_assoc()) {
             $m = (int)$row['m'];
@@ -850,9 +880,9 @@ if (!$isInventoryRole) {
       <!-- Page Header -->
       <div class="dashboard-header">
         <div class="dashboard-header-content">
-          <p class="dashboard-eyebrow"><?= $isInventoryRole ? 'Inventory Overview' : ($isSalesRole ? 'My Sales Overview' : 'Overview Dashboard') ?></p>
-          <h1><?= $isInventoryRole ? 'Inventory & Warehouse Command Center' : ($isSalesRole ? 'Sales Performance & Pipeline' : 'Sales & Inventory Command Center') ?></h1>
-          <p><?= $isInventoryRole ? 'Real-time physical stock, warehouse grids, purchase entries, and cut-pieces yard.' : ($isSalesRole ? 'Your personal quotation pipeline, pending orders, settlements, and live warehouse stock.' : 'Real-time operational counts: Quotations, Pending Orders, Settlements, and Category-Wise Stock.') ?></p>
+          <p class="dashboard-eyebrow"><?= $isInventoryRole ? 'Inventory Overview' : ($isManagerRole ? 'Manager Operations' : ($isSalesRole ? 'My Sales Overview' : 'Overview Dashboard')) ?></p>
+          <h1><?= $isInventoryRole ? 'Inventory & Warehouse Command Center' : ($isManagerRole ? 'Manager Operational Dashboard' : ($isSalesRole ? 'Sales Performance & Pipeline' : 'Sales & Inventory Command Center')) ?></h1>
+          <p><?= $isInventoryRole ? 'Real-time physical stock, warehouse grids, purchase entries, and cut-pieces yard.' : ($isManagerRole ? 'Operational overview across inventory, purchases, quotations, invoices, delivery progress, and your approval requests.' : ($isSalesRole ? 'Your personal quotation pipeline, pending orders, settlements, and live warehouse stock.' : 'Real-time operational counts: Quotations, Pending Orders, Settlements, and Category-Wise Stock.')) ?></p>
         </div>
         <div class="dashboard-date-pill">
           <span class="status-dot"></span>
@@ -1172,7 +1202,44 @@ if (!$isInventoryRole) {
           </div>
         </div>
 
-        <?php if (!$isSalesRole): ?>
+        <?php if ($isManagerRole): ?>
+        <!-- Manager Operational & My Approval Requests Panel -->
+        <div class="dashboard-card">
+          <div class="card-header-bar">
+            <div>
+              <h2>Operations &amp; My Approval Requests</h2>
+              <p>Warehouse, delivery progress &amp; submitted requests</p>
+            </div>
+            <span class="pipeline-count-pill" style="background:#FEF3C7; color:#B45309;"><?= $mgrPendingPurchases ?> Pending Purchases</span>
+          </div>
+          <div style="padding: 14px 18px; border-bottom: 1px solid var(--app-border); display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:12.5px;">
+            <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
+              <div style="color:#64748b; font-size:11px; font-weight:600;">DELIVERY PROGRESS</div>
+              <div style="font-weight:800; color:#0f766e; font-size:15px;"><?= $mgrDeliveredInvoices ?> Delivered &bull; <?= $mgrPendingDelInvoices ?> Pending</div>
+            </div>
+            <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
+              <div style="color:#64748b; font-size:11px; font-weight:600;">WAREHOUSE LOCATIONS</div>
+              <div style="font-weight:800; color:#1E5AA8; font-size:15px;"><?= $mgrWarehouseUsed ?> / <?= $mgrWarehouseTotal ?> Active</div>
+            </div>
+          </div>
+          <div class="team-list">
+            <?php if (!empty($mgrMyApprovals)): ?>
+              <?php foreach ($mgrMyApprovals as $ma): ?>
+                <div class="team-member-item">
+                  <div class="member-info">
+                    <h4><?= htmlspecialchars($ma['request_number']) ?> &mdash; <?= htmlspecialchars($ma['request_type']) ?></h4>
+                    <span><?= htmlspecialchars(ucfirst($ma['module'])) ?> &bull; <?= date('d-m-Y h:i A', strtotime($ma['created_at'])) ?></span>
+                  </div>
+                  <span class="member-role-badge"><?= htmlspecialchars($ma['status']) ?></span>
+                </div>
+              <?php endforeach; ?>
+            <?php else: ?>
+              <div style="padding: 20px; text-align: center; color: var(--app-text-muted); font-size: 13px;">No approval requests submitted yet.</div>
+            <?php endif; ?>
+          </div>
+          <a href="../src/views/products/price_list.php" class="team-footer-link">Open Live Price List &rarr;</a>
+        </div>
+        <?php elseif (!$isSalesRole): ?>
         <!-- Active Team List -->
         <div class="dashboard-card">
           <div class="card-header-bar">
@@ -1191,13 +1258,13 @@ if (!$isInventoryRole) {
                 ?>
                 <div class="team-member-item">
                   <div class="member-left">
-                    <div class="member-avatar"><?= htmlspecialchars($initials) ?></div>
+                    <div class="member-avatar" style="flex-shrink:0;"><?= htmlspecialchars($initials) ?></div>
                     <div class="member-info">
-                      <h4><?= htmlspecialchars($user['name'] ?: 'Staff User') ?></h4>
-                      <span><?= htmlspecialchars($user['email']) ?></span>
+                      <h4><?= htmlspecialchars((string)($user['name'] ?: 'Staff User')) ?></h4>
+                      <span><?= !empty($user['user_code']) ? 'Code: ' . htmlspecialchars((string)$user['user_code']) : htmlspecialchars((string)($user['email'] ?? '')) ?></span>
                     </div>
                   </div>
-                  <span class="member-role-badge <?= $roleClass ?>"><?= htmlspecialchars($user['role'] ?: 'User') ?></span>
+                  <span class="member-role-badge <?= $roleClass ?>" style="flex-shrink:0;"><?= htmlspecialchars((string)($user['role'] ?: 'User')) ?></span>
                 </div>
               <?php endforeach; ?>
             <?php else: ?>
@@ -1208,6 +1275,63 @@ if (!$isInventoryRole) {
         </div>
         <?php endif; ?>
 
+      </div>
+
+      <!-- Follow-Up Overview Section -->
+      <?php
+      include_once __DIR__ . '/../src/config/erp_enhancements_helper.php';
+      ensureErpEnhancementTables($conn);
+      $fuToday = date('Y-m-d');
+      $fuStats = ['today' => 0, 'upcoming' => 0, 'overdue' => 0, 'pending' => 0, 'converted' => 0, 'active' => 0];
+      $fuRes = @$conn->query("SELECT f.followup_date, COALESCE(f.status, 'Pending') AS fstatus, q.status AS qstatus FROM quotation_followups f INNER JOIN quotations q ON q.id = f.quotation_id");
+      if ($fuRes) {
+          while ($fr = $fuRes->fetch_assoc()) {
+              $st = ($fr['qstatus'] === 'converted') ? 'Converted' : trim($fr['fstatus'] ?: 'Pending');
+              $fd = substr((string)$fr['followup_date'], 0, 10);
+              if ($st === 'Converted') { $fuStats['converted']++; continue; }
+              if ($st === 'Not Interested') continue;
+              $fuStats['active']++;
+              $fuStats['pending']++;
+              if ($fd === $fuToday) $fuStats['today']++;
+              elseif ($fd > $fuToday) $fuStats['upcoming']++;
+              elseif ($fd !== '' && $fd < $fuToday) $fuStats['overdue']++;
+          }
+      }
+      ?>
+      <div class="dashboard-card" style="margin-bottom: 24px;">
+        <div class="card-header-bar" style="padding-bottom: 12px;">
+          <div>
+            <h2>Sales Follow-Up Overview</h2>
+            <p style="margin:0; font-size:12px; color:var(--app-text-muted);">Click any metric to open filtered follow-ups &amp; WhatsApp CRM</p>
+          </div>
+          <a href="../src/views/followups/followup_list.php" class="btn btn-sm btn-outline-primary">Open Follow-Ups →</a>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px; padding: 0 20px 20px;">
+          <a href="../src/views/followups/followup_list.php?filter=today" style="text-decoration:none; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:12px 14px;">
+            <div style="font-size:11px; font-weight:700; color:#b45309; text-transform:uppercase;">Today's Follow-Ups</div>
+            <div style="font-size:22px; font-weight:800; color:#92400e; margin-top:4px;"><?= $fuStats['today'] ?></div>
+          </a>
+          <a href="../src/views/followups/followup_list.php?filter=upcoming" style="text-decoration:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px 14px;">
+            <div style="font-size:11px; font-weight:700; color:#1d4ed8; text-transform:uppercase;">Upcoming</div>
+            <div style="font-size:22px; font-weight:800; color:#1e3a8a; margin-top:4px;"><?= $fuStats['upcoming'] ?></div>
+          </a>
+          <a href="../src/views/followups/followup_list.php?filter=overdue" style="text-decoration:none; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:12px 14px;">
+            <div style="font-size:11px; font-weight:700; color:#b91c1c; text-transform:uppercase;">Overdue</div>
+            <div style="font-size:22px; font-weight:800; color:#991b1b; margin-top:4px;"><?= $fuStats['overdue'] ?></div>
+          </a>
+          <a href="../src/views/followups/followup_list.php?filter=pending" style="text-decoration:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
+            <div style="font-size:11px; font-weight:700; color:#475569; text-transform:uppercase;">Pending Responses</div>
+            <div style="font-size:22px; font-weight:800; color:#0f172a; margin-top:4px;"><?= $fuStats['pending'] ?></div>
+          </a>
+          <a href="../src/views/followups/followup_list.php?filter=completed" style="text-decoration:none; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:12px 14px;">
+            <div style="font-size:11px; font-weight:700; color:#047857; text-transform:uppercase;">Converted Quotes</div>
+            <div style="font-size:22px; font-weight:800; color:#065f46; margin-top:4px;"><?= $fuStats['converted'] ?></div>
+          </a>
+          <a href="../src/views/followups/followup_list.php?filter=pending" style="text-decoration:none; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:10px; padding:12px 14px;">
+            <div style="font-size:11px; font-weight:700; color:#6d28d9; text-transform:uppercase;">Total Active</div>
+            <div style="font-size:22px; font-weight:800; color:#4c1d95; margin-top:4px;"><?= $fuStats['active'] ?></div>
+          </a>
+        </div>
       </div>
 
       <!-- Bottom Section: Recent Quotations & Recent Invoices -->

@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 include __DIR__ . '/../src/config/db.php';
+require_once __DIR__ . '/../src/config/erp_enhancements_helper.php';
 
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
@@ -20,14 +21,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $chk = $conn->query("SELECT category_id FROM categories WHERE category_name = '$name'");
+    $chk = $conn->query("SELECT category_id FROM categories WHERE LOWER(TRIM(category_name)) = LOWER('$name')");
     if ($chk && $chk->num_rows > 0) {
         echo json_encode(['status' => 'error', 'message' => 'A category with this name already exists.']);
         exit;
     }
 
     if ($conn->query("INSERT INTO categories (category_name, description) VALUES ('$name', '$description')")) {
-        echo json_encode(['status' => 'success', 'message' => 'Category added successfully.', 'category_id' => $conn->insert_id()]);
+        $newCatId = $conn->insert_id();
+        logActivity($conn, 'Products', "Created category: $name", '', $name);
+        echo json_encode(['status' => 'success', 'message' => 'Category added successfully.', 'category_id' => $newCatId, 'category_name' => $_POST['category_name']]);
     } else {
         echo json_encode(['status' => 'error', 'message' => $conn->error()]);
     }
